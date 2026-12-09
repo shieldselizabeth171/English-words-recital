@@ -24,10 +24,10 @@ interface DashboardPageProps {
 }
 
 const ENCOURAGEMENTS = [
-  '每次在真实段落里多见一个词，港大面试就多一份从容。',
-  '高中时间珍贵，先把「多考纲交集高频词」装进大脑，投入产出比最高。',
+  '每次在真实段落里多见一个词，英文阅读与表达就多一份从容。',
+  '学习时间珍贵，先把「多考纲交集高频词」装进大脑，投入产出比最高。',
   '复习量可以随时按作业忙闲微调，坚持不断档比一天突击 200 词更有效。',
-  '试着把今天遇到的 3 个核心词用英文口述一句观点，面试表达自然流畅。',
+  '试着把今天遇到的 3 个核心词用英文造一个观点句，表达会自然流畅得多。',
 ];
 
 export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
@@ -132,7 +132,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
     {
       id: 'hku500',
       ord: '04',
-      title: '港大高频 500',
+      title: '高阶突破 500',
       desc: '累计攻克 500 词',
       unlocked: learnedTotal >= 500,
       progress: `${Math.min(learnedTotal, 500)}/500`,
@@ -147,7 +147,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
           <div className="font-mono-label text-[10.5px] sm:text-[11px] text-[var(--band-accent)] flex flex-wrap items-center gap-x-2 gap-y-1">
             <span>ISSUE 01</span>
             <span aria-hidden="true">·</span>
-            <span>{settings.hkuGoalTitle || 'HKU INTERVIEW PREP'}</span>
+            <span>{settings.hkuGoalTitle || 'VOCABULARY STUDIO'}</span>
             <span aria-hidden="true">·</span>
             <span className="tabular-nums">{daysUntilHku} DAYS LEFT</span>
           </div>
@@ -374,7 +374,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
                 </div>
                 <div className="text-[15px] font-semibold mt-1">进入段落语境背诵</div>
                 <div className="text-xs text-[var(--band-muted)] mt-0.5">
-                  点词查义 · 原句发音 · 港大话题
+                  点词查义 · 原句发音 · 精选外刊
                 </div>
               </div>
               <BookOpen className="w-5 h-5 text-[var(--band-accent)] shrink-0 group-hover:translate-x-0.5 transition-transform" />
@@ -445,7 +445,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
                   </Badge>
                 </div>
                 <p className="text-[11px] text-[var(--ink-muted)]">
-                  学术实用优先推送 · 港大核心高频词
+                  学术实用优先推送 · 多词书高优核心词
                 </p>
               </div>
               <button
@@ -477,7 +477,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
               </div>
             ) : (
               <div className="rounded-[6px] bg-[var(--accent-forest-soft)]/50 border border-[var(--accent-forest)]/20 p-3.5 text-xs text-[var(--accent-forest)] leading-relaxed">
-                太棒了！今日计划的单词已全部打卡完成，可以去阅读一篇港大面试短文巩固语感。
+                太棒了！今日计划的单词已全部打卡完成，可以去阅读一篇精选英文短文巩固语感。
               </div>
             )}
 

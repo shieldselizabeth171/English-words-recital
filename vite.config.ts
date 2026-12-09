@@ -16,7 +16,7 @@ export default defineConfig(({ mode }) => {
         manifest: {
           name: 'LexiContext 词境 · 语境背单词',
           short_name: 'LexiContext',
-          description: '面向高中生与港大面试备考的语境段落 + 闪卡双模式背单词工具',
+          description: '语境段落精读与 FSRS 科学闪卡双模式英语背单词工具',
           theme_color: '#1B4D3E',
           background_color: '#FAF8F3',
           display: 'standalone',

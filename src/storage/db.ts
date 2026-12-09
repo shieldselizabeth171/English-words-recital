@@ -55,7 +55,7 @@ export function getDefaultSettings(): UserSettings {
     theme: 'light',
     highlightMode: 'today',
     hkuTargetDate,
-    hkuGoalTitle: '香港大学面试降分冲刺',
+    hkuGoalTitle: '英语核心词汇进阶',
     gistToken: '',
     gistId: '',
     autoSync: false,
@@ -101,7 +101,11 @@ export function getDB(): Promise<IDBPDatabase<LexiContextDB>> {
 export async function loadSettings(): Promise<UserSettings> {
   const db = await getDB();
   const saved = await db.get('settings', 'main');
-  return { ...getDefaultSettings(), ...(saved || {}) };
+  const merged = { ...getDefaultSettings(), ...(saved || {}) };
+  if (merged.hkuGoalTitle === '香港大学面试降分冲刺') {
+    merged.hkuGoalTitle = '英语核心词汇进阶';
+  }
+  return merged;
 }
 
 export async function saveSettings(settings: UserSettings): Promise<void> {

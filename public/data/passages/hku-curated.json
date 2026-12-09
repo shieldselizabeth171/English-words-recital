@@ -3,7 +3,7 @@
     "id": "hku-01-ai-education",
     "title": "Algorithms in the Classroom: Tool or Crutch?",
     "topic": "人工智能与教育",
-    "difficulty": "HKU 面试核心",
+    "difficulty": "外刊思辨核心",
     "readingMinutes": 2,
     "prompt": "If universities ban generative AI in coursework, are they protecting academic integrity or ignoring an inevitable transformation in how humans work?",
     "content": "When generative algorithms began composing essays with startling fluency, educators faced a profound dilemma. Critics contend that unrestricted reliance on artificial intelligence undermines intellectual rigor and erodes a student's capacity for independent reasoning. If learners outsource the messy process of drafting, revising, and synthesizing evidence, they risk acquiring credentials without genuine competence.\n\nYet advocates argue that prohibition is neither pragmatic nor desirable. Throughout history, transformative tools—from the printing press to statistical software—have sparked initial anxiety before reshaping academic standards. Rather than enforcing futile bans, forward-thinking institutions should redesign assessment methods to prioritize oral defense, collaborative inquiry, and transparent methodology. Ultimately, technology does not diminish the value of human judgment; it elevates the premium on critical scrutiny and ethical responsibility."
@@ -12,7 +12,7 @@
     "id": "hku-02-urban-density",
     "title": "Compact Cities and the Paradox of Vertical Living",
     "topic": "城市规划与可持续发展",
-    "difficulty": "HKU 面试核心",
+    "difficulty": "外刊思辨核心",
     "readingMinutes": 2,
     "prompt": "High-density cities like Hong Kong achieve remarkable transit efficiency, yet residents often face severe housing pressure. How should urban planners balance livability with density?",
     "content": "At first glance, extreme urban density appears synonymous with congestion and diminished well-being. Narrow apartments and relentless pedestrian traffic often trigger psychological fatigue among metropolitan residents. Nevertheless, environmental economists frequently praise compact cities for their remarkably low carbon footprint per capita.\n\nBy concentrating residential towers around efficient public transit corridors, high-density metropolises curb automobile dependence and preserve surrounding ecological reserves. The decisive factor is not density itself, but thoughtful civic design. Accessible green corridors, mixed-use neighborhoods, and equitable housing policies can transform cramped vertical districts into vibrant, resilient communities. Without deliberate social investment, however, density merely magnifies economic disparity and alienates vulnerable populations."
@@ -21,7 +21,7 @@
     "id": "hku-03-attention-economy",
     "title": "Reclaiming Deep Focus in an Era of Infinite Scroll",
     "topic": "数字媒介与认知心理",
-    "difficulty": "雅思/港大高频",
+    "difficulty": "雅思/外刊高频",
     "readingMinutes": 2,
     "prompt": "Should governments regulate addictive social media algorithms for minors, or does that responsibility belong primarily to families and schools?",
     "content": "Modern digital platforms are meticulously engineered to capture and monetize human attention. Every notification, autoplay transition, and algorithmic recommendation exploits subtle neurological loops that reward novelty over contemplation. For adolescents preparing for demanding academic milestones, this constant fragmentation carries a measurable cognitive cost: shallow comprehension, impaired working memory, and persistent anxiety.\n\nAddressing the attention crisis requires more than individual willpower. While personal discipline and deliberate study routines remain indispensable, structural incentives cannot be overlooked. When corporate revenue hinges directly on screen duration, voluntary restraint seldom prevails. Meaningful reform will likely combine transparent algorithmic accountability, age-appropriate design standards, and an educational culture that explicitly cultivates sustained, uninterrupted reading."
@@ -30,7 +30,7 @@
     "id": "hku-04-climate-transition",
     "title": "Who Bears the Cost of the Green Transition?",
     "topic": "气候经济与全球公平",
-    "difficulty": "托福/港大进阶",
+    "difficulty": "托福/学术进阶",
     "readingMinutes": 2,
     "prompt": "Is it fair to expect developing economies to decarbonize at the same pace as historically industrialized nations?",
     "content": "The imperative to curb global emissions is no longer a matter of scientific dispute, yet the pathway toward net-zero prosperity remains fiercely contested. Industrialized nations accumulated vast material wealth during two centuries of unrestricted fossil fuel consumption. Today, emerging economies argue that stringent carbon tariffs and abrupt financing restrictions could stifle their poverty alleviation efforts.\n\nBridging this geopolitical divide demands both technological innovation and equitable climate finance. Rapid declines in solar and battery manufacturing costs demonstrate that clean infrastructure can accelerate economic growth rather than obstruct it. However, without predictable capital transfers, debt relief, and shared intellectual property, vulnerable regions will shoulder disproportionate climate disruptions while lacking the fiscal resilience to adapt."
@@ -39,7 +39,7 @@
     "id": "hku-05-cultural-heritage",
     "title": "Preservation Versus Commercialization in Historic Districts",
     "topic": "文化认同与城市更新",
-    "difficulty": "HKU 面试核心",
+    "difficulty": "外刊思辨核心",
     "readingMinutes": 2,
     "prompt": "When historic neighborhoods are renovated into trendy tourist hubs, do we save local heritage or hollowed-out versions of it?",
     "content": "Across rapidly modernizing Asian cities, historic districts frequently stand at the intersection of nostalgia and real estate speculation. Revitalization projects often rescue deteriorating architecture from demolition, injecting capital into neglected streets and attracting international visitors. In doing so, adaptive reuse can foster civic pride and generate sustainable revenue for ongoing maintenance.\n\nHowever, commercial success carries an unintended hazard: gentrification. As property values surge, longstanding artisans, family-run eateries, and elderly residents are steadily displaced by homogeneous luxury boutiques. When a neighborhood retains its decorative facade while losing the community that gave it vitality, heritage risks becoming a sterile theme park. Authentic conservation must therefore protect living social networks alongside physical structures."
@@ -48,7 +48,7 @@
     "id": "hku-06-public-health-aging",
     "title": "Longevity as a Triumph and a Fiscal Challenge",
     "topic": "公共卫生与老龄化社会",
-    "difficulty": "雅思/港大高频",
+    "difficulty": "雅思/外刊高频",
     "readingMinutes": 2,
     "prompt": "As life expectancy rises and birth rates fall, how should societies rethink retirement, healthcare, and intergenerational fairness?",
     "content": "Extending human life expectancy represents one of modern medicine's most celebrated achievements. Yet demographic shifts across East Asia and Europe are straining pension systems and healthcare budgets originally designed for much younger populations. As the ratio of working-age taxpayers to retirees shrinks, policymakers confront uncomfortable trade-offs between fiscal solvency and social dignity.\n\nFraming an aging society solely as an economic burden, however, overlooks tremendous untapped potential. Healthier seniors often possess decades of institutional wisdom, mentoring capacity, and civic commitment. By promoting lifelong learning, flexible employment models, and preventive community medicine, societies can convert demographic longevity from a looming liability into a durable source of social cohesion."
@@ -57,7 +57,7 @@
     "id": "hku-07-scientific-failure",
     "title": "Why Scientific Progress Depends on Publishing Failure",
     "topic": "科研伦理与批判性思维",
-    "difficulty": "托福/港大进阶",
+    "difficulty": "托福/学术进阶",
     "readingMinutes": 2,
     "prompt": "In both scientific research and personal growth, why are people reluctant to share failures, and how can institutions reward honest mistakes?",
     "content": "Academic journals overwhelmingly favor dramatic breakthroughs and statistically significant discoveries. This publication bias creates a distorted portrait of how science actually advances. Behind every celebrated innovation lie dozens of meticulous experiments whose hypotheses proved incorrect. When negative results vanish into desk drawers, other laboratories inevitably squander scarce funding and precious years replicating the same dead ends.\n\nCultivating a healthier research ecosystem requires redefining scholarly credibility. Pre-registered study protocols and open data repositories encourage investigators to evaluate methodological rigor rather than flashy outcomes alone. In education as in science, treating disciplined failure as indispensable evidence—not personal inadequacy—fosters intellectual honesty and genuine resilience."
@@ -75,7 +75,7 @@
     "id": "hku-09-meritocracy-debate",
     "title": "The Promise and Blind Spots of Meritocracy",
     "topic": "社会公平与教育哲学",
-    "difficulty": "HKU 面试核心",
+    "difficulty": "外刊思辨核心",
     "readingMinutes": 2,
     "prompt": "Standardized exams are often praised for fairness, yet criticized for rewarding privilege. How can elite universities design fairer admissions?",
     "content": "Meritocracy rests on an inspiring moral premise: individuals should advance according to talent and diligence rather than aristocratic lineage. Standardized examinations historically opened prestigious universities to ambitious students from modest households, serving as a powerful engine of upward mobility.\n\nNevertheless, contemporary sociologists warn that an uncritical faith in meritocracy can breed both complacency among winners and stigma among those left behind. When affluent families invest heavily in private tutoring, international summer programs, and curated extracurricular portfolios, the starting line is rarely level. Holistic admissions policies attempt to evaluate applicants within the context of their opportunities—recognizing perseverance, intellectual curiosity, and civic contribution alongside numerical scores."
@@ -102,7 +102,7 @@
     "id": "hku-12-civic-dialogue",
     "title": "The Art of Constructive Disagreement in Polarized Times",
     "topic": "公共讨论与思辨表达",
-    "difficulty": "HKU 小组讨论必备",
+    "difficulty": "学术讨论精选",
     "readingMinutes": 2,
     "prompt": "In a group discussion where participants hold sharply opposing views, what habits help move a debate from hostility toward productive synthesis?",
     "content": "Healthy democratic and academic communities do not require unanimous agreement; they depend on the discipline to disagree without dehumanizing one's counterpart. In online forums, outrage routinely outperforms nuance, rewarding rhetorical triumph over mutual understanding. Participants listen merely to detect flaws rather than to comprehend underlying values.\n\nProductive dialogue begins with intellectual humility—acknowledging that complex public issues rarely admit effortless solutions. Summarizing an opponent's strongest argument before offering a rebuttal signals respect and clarifies genuine points of divergence. Whether in a university seminar or a policy committee, the most persuasive speakers are seldom the loudest; they are those who synthesize competing evidence with clarity, composure, and fairness."

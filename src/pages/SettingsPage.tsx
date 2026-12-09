@@ -189,12 +189,12 @@ export const SettingsPage: React.FC = () => {
         </p>
       </Card>
 
-      {/* 01. Study Plan & HKU Target */}
+      {/* 01. Study Plan & Learning Goal */}
       <Card className="p-5 sm:p-6 space-y-4">
         <div className="flex items-center justify-between gap-2">
           <h2 className="font-editorial text-lg font-medium text-[var(--ink-primary)] flex items-center gap-2">
             <Target className="w-4 h-4 text-[var(--accent-forest)]" />
-            每日背诵计划与港大目标
+            每日背诵计划与学习目标
           </h2>
           <Badge variant="neutral" mono>
             01
@@ -252,7 +252,7 @@ export const SettingsPage: React.FC = () => {
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-xs text-[var(--ink-secondary)] block">冲刺目标名称</label>
+            <label className="text-xs text-[var(--ink-secondary)] block">学习目标名称</label>
             <Input
               type="text"
               value={settings.hkuGoalTitle}
@@ -262,7 +262,7 @@ export const SettingsPage: React.FC = () => {
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-xs text-[var(--ink-secondary)] block">目标面试日期</label>
+            <label className="text-xs text-[var(--ink-secondary)] block">目标日期</label>
             <Input
               type="date"
               value={settings.hkuTargetDate}
@@ -276,7 +276,7 @@ export const SettingsPage: React.FC = () => {
 
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <span className="text-xs text-[var(--ink-secondary)]">
-            默认发音口音偏好（港大面试推荐英音）
+            默认发音口音偏好（支持英音 / 美音切换）
           </span>
           <SegmentedTabs
             variant="forest"

@@ -495,7 +495,7 @@ export const WordInspector: React.FC<WordInspectorProps> = ({
             value={noteDraft}
             onChange={(e) => setNoteDraft(e.target.value)}
             onBlur={handleSaveNote}
-            placeholder="记下港大面试例句、词根联想或搭配…"
+            placeholder="记下外刊例句、词根联想或固定搭配…"
             className="flex-1"
           />
           <Button variant="subtle" size="sm" onClick={handleSaveNote}>

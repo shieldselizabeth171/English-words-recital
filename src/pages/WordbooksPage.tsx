@@ -206,7 +206,7 @@ export const WordbooksPage: React.FC = () => {
               同重合度词书排序偏好
             </div>
             <p className="text-[11px] text-[var(--ink-muted)]">
-              「学术实用优先」重点推雅思/托福/港大高复用词；「进阶拔高优先」优先推送中高难度词汇。
+              「学术实用优先」重点推雅思/托福/学术高复用词；「进阶拔高优先」优先推送中高难度词汇。
             </p>
           </div>
           <SegmentedTabs
@@ -321,7 +321,7 @@ export const WordbooksPage: React.FC = () => {
               type="text"
               value={customName}
               onChange={(e) => setCustomName(e.target.value)}
-              placeholder="词书名称（可选，如 港大面试核心词）"
+              placeholder="词书名称（可选，如 外刊高频核心词）"
             />
             {importError && <p className="text-xs text-[var(--accent-rose-ink)]">{importError}</p>}
           </div>

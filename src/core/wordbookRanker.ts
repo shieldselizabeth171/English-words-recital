@@ -63,8 +63,8 @@ export const VOCAB_FILTER_LEVELS: VocabFilterLevelMeta[] = [
   },
   {
     id: 'academic',
-    label: '港大冲刺',
-    shortLabel: '港大冲刺',
+    label: '高阶冲刺',
+    shortLabel: '高阶冲刺',
     badge: 'ADVANCED',
     desc: '跳过中考 + 语料前 2,500 常用词，专注中高阶学术与思辨词汇',
   },
@@ -93,13 +93,13 @@ export const PLACEMENT_QUIZ_BANDS: PlacementQuizBand[] = [
   {
     band: 3,
     title: '03 · 高中进阶与雅思核心',
-    subtitle: '港大论述高频实词',
+    subtitle: '学术论述高频实词',
     words: ['advocate', 'dilemma', 'exploit', 'violate'],
   },
   {
     band: 4,
-    title: '04 · 港大高阶学术思辨',
-    subtitle: '高分面试与外刊表达',
+    title: '04 · 高阶学术与外刊思辨',
+    subtitle: '深度阅读与精准表达',
     words: ['pragmatic', 'scrutiny', 'ambiguous', 'exacerbate'],
   },
 ];
@@ -329,13 +329,13 @@ export function recommendFilterLevelFromQuiz(knownWords: Set<string>): {
     return {
       level: 'highschool',
       title: '高中进阶（推荐）',
-      reason: `高中基础扎实（${b2}/4），跳过中考与前 1,500 常见基础词，直击港大论述核心词汇。`,
+      reason: `高中基础扎实（${b2}/4），跳过中考与前 1,500 常见基础词，直击考纲与外刊核心实词。`,
       bandScores: scores,
     };
   }
   return {
     level: 'academic',
-    title: '港大冲刺（高阶学术）',
+    title: '高阶冲刺（学术进阶）',
     reason: `雅思与学术核心词掌握出色（进阶 ${b3}/4 · 学术 ${b4}/4），直接过滤前 2,500 常用词提速冲刺。`,
     bandScores: scores,
   };

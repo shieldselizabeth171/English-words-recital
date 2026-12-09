@@ -202,7 +202,7 @@ export async function fetchAvailableModels(baseUrl: string, apiKey: string): Pro
 }
 
 /**
- * Generate a cohesive HKU-interview-style academic English passage weaving in
+ * Generate a cohesive academic/editorial English reading passage weaving in
  * the learner's target vocabulary words.
  */
 export async function generateContextPassage({
@@ -226,14 +226,14 @@ export async function generateContextPassage({
   }
 
   const systemPrompt =
-    'You are an experienced Hong Kong University (HKU) admissions interview coach and academic English editor. ' +
-    'Write concise, intellectually engaging, natural English reading passages suitable for an ambitious high school student preparing for HKU English interviews. ' +
-    'Return strict JSON with keys: "title" (string), "content" (string, 2 crisp paragraphs, 180-240 words total, no markdown bolding), and "prompt" (1 HKU interview discussion question in English).';
+    'You are an experienced academic English editor and reading curriculum designer. ' +
+    'Write concise, intellectually engaging, natural English reading passages suitable for ambitious high school and university learners. ' +
+    'Return strict JSON with keys: "title" (string), "content" (string, 2 crisp paragraphs, 180-240 words total, no markdown bolding), and "prompt" (1 thought-provoking English reflection question).';
 
   const userPrompt =
     `Topic: ${topic}\n` +
     `Weave ALL of these target words naturally into the passage (exact base form or natural grammatical inflection): ${words.join(', ')}.\n` +
-    `Make the tone clear, thoughtful, and authentic—like The Economist or an HKU seminar brief. Output ONLY valid JSON.`;
+    `Make the tone clear, thoughtful, and authentic—like The Economist or a quality academic essay. Output ONLY valid JSON.`;
 
   const rawContent = await callLlmText({
     baseUrl,

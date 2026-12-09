@@ -35,7 +35,7 @@ import type { PassageItem } from '../types/vocab';
 
 const AI_TOPICS = [
   '人工智能与学术伦理',
-  '城市可持续与香港公共政策',
+  '城市规划与可持续发展',
   '教育公平与批判性思维',
   '生物科技与社会伦理',
   '全球气候治理与经济转型',
@@ -296,7 +296,7 @@ export const ParagraphModePage: React.FC = () => {
         {showPastePanel && (
           <div className="rounded-[6px] bg-[var(--bg-paper)] border border-[var(--border-strong)] p-4 space-y-3 animate-fade-in">
             <div className="text-xs font-semibold text-[var(--ink-primary)]">
-              粘贴外刊 / 港大面试材料 / 英语真题段落（自动识别词形并高亮你词书里的单词）
+              粘贴外刊 / 学术文献 / 英语真题段落（自动识别词形并高亮你词书里的单词）
             </div>
             <Input
               type="text"
@@ -327,7 +327,7 @@ export const ParagraphModePage: React.FC = () => {
           <div className="rounded-[6px] bg-[var(--bg-paper)] border border-[var(--border-strong)] p-4 space-y-3 animate-fade-in">
             <div className="flex items-center justify-between flex-wrap gap-2">
               <span className="text-xs font-semibold text-[var(--ink-primary)]">
-                将你的待背词一键编织成港大面试风格英文短文（使用你自己的 API Key）
+                将你的待背词一键编织成外刊思辨风格英文短文（使用你自己的 API Key）
               </span>
               {!settings.llmApiKey && (
                 <span className="text-[11px] text-[var(--accent-amber)]">
@@ -466,7 +466,7 @@ export const ParagraphModePage: React.FC = () => {
                   >
                     <option value={0.8}>0.8x 慢速</option>
                     <option value={0.95}>1.0x 标准</option>
-                    <option value={1.15}>1.15x 面试</option>
+                    <option value={1.15}>1.15x 快速</option>
                   </select>
 
                   <Button
@@ -559,12 +559,12 @@ export const ParagraphModePage: React.FC = () => {
               </div>
             )}
 
-            {/* HKU Interview Discussion Prompt (Pull-Quote Style) */}
+            {/* Discussion Prompt (Pull-Quote Style) */}
             {activePassage.prompt && (
               <div className="rounded-r-[6px] bg-[var(--accent-forest-soft)]/50 border-l-2 border-[var(--accent-forest)] px-4 py-3.5 space-y-1.5">
                 <div className="text-xs font-semibold text-[var(--accent-forest)] flex items-center gap-1.5">
                   <MessageSquareQuote className="w-4 h-4" />
-                  港大面试延展思考（试着用本段 2–3 个新词口头作答）
+                  延展思辨思考（试着用本段 2–3 个新词口头或书面作答）
                 </div>
                 <p className="font-editorial text-[15px] text-[var(--ink-primary)] leading-relaxed">
                   {activePassage.prompt}

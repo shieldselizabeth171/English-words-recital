@@ -191,7 +191,7 @@ export const FlashcardModePage: React.FC<FlashcardModePageProps> = ({
           </h2>
           <p className="text-sm text-[var(--ink-secondary)] max-w-md mx-auto leading-relaxed">
             {mode === 'daily'
-              ? '非常棒！建议趁热去「段落语境模式」精读一篇港大面试短文，或在首页调高今日词数继续冲刺。'
+              ? '非常棒！建议趁热去「段落语境模式」精读一篇精选英文短文，或在首页调高今日词数继续冲刺。'
               : '在段落阅读中点击任意不熟悉的单词，即可一键加入重点单词本或待背词列表。'}
           </p>
           <Button variant="primary" size="md" onClick={onGoToParagraph}>

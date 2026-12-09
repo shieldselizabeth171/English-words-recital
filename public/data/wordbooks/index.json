@@ -12,8 +12,8 @@
     "id": "ielts-core",
     "name": "雅思核心词汇",
     "shortName": "雅思",
-    "category": "港校/留学",
-    "description": "IELTS 学术阅读、写作与口语思辨核心词，高度契合港大面试话题",
+    "category": "留学/学术",
+    "description": "IELTS 学术阅读、写作与口语思辨核心词，高度契合外刊精读与学术表达",
     "color": "#C26D1F",
     "wordCount": 9360
   },
@@ -21,7 +21,7 @@
     "id": "toefl",
     "name": "托福高频词汇",
     "shortName": "托福",
-    "category": "港校/留学",
+    "category": "留学/学术",
     "description": "TOEFL 学术讲座与人文社科高频词，强化长难段阅读理解",
     "color": "#2B5B84",
     "wordCount": 4264
@@ -40,7 +40,7 @@
     "name": "大学英语六级 (CET-6)",
     "shortName": "六级",
     "category": "通用进阶",
-    "description": "高阶学术议论与外刊高频词，提升面试表达准确度",
+    "description": "高阶学术议论与外刊高频词，提升高阶英文表达准确度",
     "color": "#7B5E3B",
     "wordCount": 2345
   },
