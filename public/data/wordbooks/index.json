@@ -1,0 +1,65 @@
+[
+  {
+    "id": "gaokao-3500",
+    "name": "高考 3500 核心词",
+    "shortName": "高考",
+    "category": "高中基础",
+    "description": "全国高考英语大纲必备基础词汇，夯实阅读与表达底盘",
+    "color": "#2E6B56",
+    "wordCount": 3683
+  },
+  {
+    "id": "ielts-core",
+    "name": "雅思核心词汇",
+    "shortName": "雅思",
+    "category": "港校/留学",
+    "description": "IELTS 学术阅读、写作与口语思辨核心词，高度契合港大面试话题",
+    "color": "#C26D1F",
+    "wordCount": 9360
+  },
+  {
+    "id": "toefl",
+    "name": "托福高频词汇",
+    "shortName": "托福",
+    "category": "港校/留学",
+    "description": "TOEFL 学术讲座与人文社科高频词，强化长难段阅读理解",
+    "color": "#2B5B84",
+    "wordCount": 4264
+  },
+  {
+    "id": "cet4",
+    "name": "大学英语四级 (CET-4)",
+    "shortName": "四级",
+    "category": "通用进阶",
+    "description": "高中到大学学术英语的平滑桥梁，补齐中高频实用词汇",
+    "color": "#5C6F4E",
+    "wordCount": 2607
+  },
+  {
+    "id": "cet6",
+    "name": "大学英语六级 (CET-6)",
+    "shortName": "六级",
+    "category": "通用进阶",
+    "description": "高阶学术议论与外刊高频词，提升面试表达准确度",
+    "color": "#7B5E3B",
+    "wordCount": 2345
+  },
+  {
+    "id": "tem4",
+    "name": "英语专业四级 (TEM-4)",
+    "shortName": "专四",
+    "category": "专业进阶",
+    "description": "英语专业核心深度词汇，精准打磨一词多义与正式语体",
+    "color": "#8F3D38",
+    "wordCount": 4025
+  },
+  {
+    "id": "tem8",
+    "name": "英语专业八级 (TEM-8)",
+    "shortName": "专八",
+    "category": "专业进阶",
+    "description": "高阶思辨与外刊精读拔高词库，适合冲刺顶尖表达深度",
+    "color": "#5B4675",
+    "wordCount": 12197
+  }
+]

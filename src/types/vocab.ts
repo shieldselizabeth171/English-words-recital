@@ -1,0 +1,158 @@
+import type { Card } from 'ts-fsrs';
+
+/** Compact tuple stored in public/data/dict-core.json */
+export type CompactDictTuple = [
+  ukPhone: string,
+  usPhone: string,
+  zh: string,
+  en: string,
+  bnc: number,
+  frq: number,
+  collins: number,
+  oxford: number,
+  exchange: string
+];
+
+export type CompactDictMap = Record<string, CompactDictTuple>;
+export type LemmaMap = Record<string, string>;
+
+export interface DictEntry {
+  word: string;
+  ukPhone: string;
+  usPhone: string;
+  zh: string;
+  en: string;
+  bnc: number;
+  frq: number;
+  collins: number;
+  oxford: number;
+  exchange: string;
+}
+
+export interface CustomDictEntry {
+  word: string;
+  sourceName: string;
+  html?: string;
+  text?: string;
+  phonetic?: string;
+}
+
+export interface WordbookMeta {
+  id: string;
+  name: string;
+  shortName: string;
+  category: string;
+  description: string;
+  color: string;
+  wordCount: number;
+  isCustom?: boolean;
+}
+
+export interface WordbookData extends WordbookMeta {
+  words: string[];
+  /** Optional custom definitions supplied when user imports custom CSV/JSON wordbook */
+  customEntries?: Record<string, { zh?: string; en?: string; phonetic?: string }>;
+}
+
+export interface RankedWord {
+  word: string;
+  score: number;
+  matchedBookIds: string[];
+  matchedBookNames: string[];
+  overlapCount: number;
+  frequencyScore: number;
+}
+
+export interface WordProgress {
+  word: string;
+  /** FSRS card state; null if only starred/queued without first review yet */
+  card: Card | null;
+  starred: boolean;
+  /** User explicitly added to "待背词列表" from paragraph reading */
+  inExtraQueue: boolean;
+  mastered: boolean;
+  note: string;
+  contextSentence: string;
+  contextPassageId?: string;
+  reviewCount: number;
+  lastReviewedAt?: string;
+  updatedAt: string;
+}
+
+export interface PassageItem {
+  id: string;
+  title: string;
+  topic: string;
+  difficulty: string;
+  readingMinutes: number;
+  prompt?: string;
+  content: string;
+  source: 'curated' | 'pasted' | 'ai';
+  targetWords?: string[];
+  createdAt?: string;
+}
+
+export interface CheckinRecord {
+  date: string; // YYYY-MM-DD
+  newWordsCount: number;
+  reviewWordsCount: number;
+  passagesRead: number;
+  minutesSpent: number;
+  goalCompleted: boolean;
+  updatedAt: string;
+}
+
+export interface UserSettings {
+  selectedBookIds: string[];
+  dailyNewLimit: number;
+  /** null means auto-calculated by SRS; number means user manually overrode daily review cap */
+  dailyReviewLimitOverride: number | null;
+  preferredAccent: 'uk' | 'us';
+  theme: 'light' | 'dark';
+  highlightMode: 'today' | 'all-books' | 'clean';
+  hkuTargetDate: string; // YYYY-MM-DD
+  hkuGoalTitle: string;
+  /** GitHub Private Gist Sync */
+  gistToken: string;
+  gistId: string;
+  autoSync: boolean;
+  lastSyncedAt?: string;
+  /** Optional BYOK LLM for generating passages */
+  llmBaseUrl: string;
+  llmApiKey: string;
+  llmModel: string;
+  /** Optional Google Translate custom proxy/endpoint; empty uses built-in quick mode */
+  translateEndpoint: string;
+  /** Imported local dictionary display metadata */
+  customDictName: string;
+  customDictCount: number;
+  preferCustomDict: boolean;
+  updatedAt: string;
+}
+
+export type AppTab = 'dashboard' | 'paragraph' | 'flashcard' | 'starred' | 'wordbooks' | 'settings';
+
+export type ReviewGrade = 'again' | 'hard' | 'good' | 'easy';
+
+export interface DailyPlan {
+  dueReviewWords: string[];
+  cappedReviewWords: string[];
+  totalDueCount: number;
+  suggestedReviewLimit: number;
+  effectiveReviewLimit: number;
+  newWords: string[];
+  extraQueueWords: string[];
+  todayAllTargets: string[];
+  completedNewToday: number;
+  completedReviewToday: number;
+}
+
+export interface SyncPayload {
+  version: 1;
+  exportedAt: string;
+  settings: Partial<UserSettings>;
+  progress: Record<string, WordProgress>;
+  checkins: Record<string, CheckinRecord>;
+  customBooks: WordbookData[];
+  customPassages: PassageItem[];
+}

@@ -1,0 +1,662 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import {
+  applyWordReview,
+  buildDailyPlan,
+  buildStarredDrillQueue,
+  computeStreak,
+  getTodayDateStr,
+} from '../core/srsScheduler';
+import { rankWordsAcrossBooks } from '../core/wordbookRanker';
+import {
+  bulkSaveCheckins,
+  bulkSaveProgress,
+  clearCustomDict,
+  deleteCustomBook,
+  deleteCustomPassage,
+  getDefaultSettings,
+  loadAllCheckins,
+  loadAllProgress,
+  loadCustomBooks,
+  loadCustomPassages,
+  loadSettings,
+  replaceCustomDictEntries,
+  saveCheckin,
+  saveCustomBook,
+  saveCustomPassage,
+  saveSettings,
+  saveWordProgress,
+} from '../storage/db';
+import {
+  mergeSyncPayloads,
+  stripLocalOnlySettings,
+  syncWithGitHubGist,
+} from '../storage/gistSync';
+import type {
+  CheckinRecord,
+  CompactDictMap,
+  CustomDictEntry,
+  DailyPlan,
+  LemmaMap,
+  PassageItem,
+  RankedWord,
+  ReviewGrade,
+  SyncPayload,
+  UserSettings,
+  WordProgress,
+  WordbookData,
+  WordbookMeta,
+} from '../types/vocab';
+
+interface VocabContextValue {
+  ready: boolean;
+  loadError: string | null;
+  dictCore: CompactDictMap;
+  lemmaMap: LemmaMap;
+  builtInBookMetas: WordbookMeta[];
+  allBooks: WordbookData[];
+  selectedBooks: WordbookData[];
+  customBooks: WordbookData[];
+  curatedPassages: PassageItem[];
+  customPassages: PassageItem[];
+  allPassages: PassageItem[];
+  settings: UserSettings;
+  progressMap: Record<string, WordProgress>;
+  checkins: Record<string, CheckinRecord>;
+  rankedWords: RankedWord[];
+  rankedWordMap: Map<string, RankedWord>;
+  activeBookWordSet: Set<string>;
+  dailyPlan: DailyPlan;
+  starredQueue: string[];
+  streakDays: number;
+  syncStatus: 'idle' | 'syncing' | 'ok' | 'error';
+  syncMessage: string;
+  toastMessage: string | null;
+  showToast: (msg: string) => void;
+  updateSettings: (patch: Partial<UserSettings>) => Promise<void>;
+  reviewWord: (word: string, grade: ReviewGrade, contextSentence?: string) => Promise<void>;
+  toggleStarWord: (word: string, contextSentence?: string, passageId?: string) => Promise<void>;
+  toggleExtraQueueWord: (word: string, contextSentence?: string) => Promise<void>;
+  updateWordNote: (word: string, note: string) => Promise<void>;
+  markWordMastered: (word: string, mastered: boolean) => Promise<void>;
+  recordPassageCompleted: (passageId: string, minutes?: number) => Promise<void>;
+  addCustomWordbook: (book: WordbookData) => Promise<void>;
+  removeCustomWordbook: (id: string) => Promise<void>;
+  addCustomPassage: (passage: PassageItem) => Promise<void>;
+  removeCustomPassage: (id: string) => Promise<void>;
+  installCustomDictionary: (
+    sourceName: string,
+    entries: CustomDictEntry[],
+    onProgress?: (saved: number, total: number) => void
+  ) => Promise<void>;
+  removeCustomDictionary: () => Promise<void>;
+  syncNow: (silent?: boolean) => Promise<void>;
+  exportBackupJson: () => string;
+  importBackupJson: (jsonText: string) => Promise<void>;
+}
+
+const VocabContext = createContext<VocabContextValue | null>(null);
+
+const BASE_URL = import.meta.env.BASE_URL || '/';
+
+async function fetchJson<T>(relativePath: string): Promise<T> {
+  const cleanRel = relativePath.replace(/^\/+/, '');
+  const res = await fetch(`${BASE_URL}${cleanRel}`);
+  if (!res.ok) throw new Error(`加载资源失败: ${relativePath} (HTTP ${res.status})`);
+  return (await res.json()) as T;
+}
+
+export const VocabProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [ready, setReady] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const [dictCore, setDictCore] = useState<CompactDictMap>({});
+  const [lemmaMap, setLemmaMap] = useState<LemmaMap>({});
+  const [builtInBookMetas, setBuiltInBookMetas] = useState<WordbookMeta[]>([]);
+  const [loadedBuiltInBooks, setLoadedBuiltInBooks] = useState<Record<string, WordbookData>>({});
+  const [customBooks, setCustomBooks] = useState<WordbookData[]>([]);
+  const [curatedPassages, setCuratedPassages] = useState<PassageItem[]>([]);
+  const [customPassages, setCustomPassages] = useState<PassageItem[]>([]);
+
+  const [settings, setSettings] = useState<UserSettings>(getDefaultSettings);
+  const [progressMap, setProgressMap] = useState<Record<string, WordProgress>>({});
+  const [checkins, setCheckins] = useState<Record<string, CheckinRecord>>({});
+
+  const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'ok' | 'error'>('idle');
+  const [syncMessage, setSyncMessage] = useState('');
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setToastMessage(msg);
+  }, []);
+
+  useEffect(() => {
+    if (!toastMessage) return;
+    const t = setTimeout(() => setToastMessage(null), 2800);
+    return () => clearTimeout(t);
+  }, [toastMessage]);
+
+  // Apply light/dark editorial theme to <html>
+  useEffect(() => {
+    const root = document.documentElement;
+    if (settings.theme === 'dark') {
+      root.classList.add('dark');
+    } else {
+      root.classList.remove('dark');
+    }
+  }, [settings.theme]);
+
+  // Initial bootstrap: load IndexedDB + static dictionary & built-in wordbook index
+  useEffect(() => {
+    let cancelled = false;
+    async function bootstrap() {
+      try {
+        const [
+          savedSettings,
+          savedProgress,
+          savedCheckins,
+          savedCustomBooks,
+          savedCustomPassages,
+          dictData,
+          lemmaData,
+          booksIndex,
+          hkuPassagesRaw,
+        ] = await Promise.all([
+          loadSettings(),
+          loadAllProgress(),
+          loadAllCheckins(),
+          loadCustomBooks(),
+          loadCustomPassages(),
+          fetchJson<CompactDictMap>('data/dict-core.json'),
+          fetchJson<LemmaMap>('data/lemma-map.json'),
+          fetchJson<WordbookMeta[]>('data/wordbooks/index.json'),
+          fetchJson<Omit<PassageItem, 'source'>[]>('data/passages/hku-curated.json'),
+        ]);
+
+        // Load all 7 built-in wordbook lists in parallel (small JSONs, ~350KB total)
+        const bookPayloads = await Promise.all(
+          booksIndex.map((meta) => fetchJson<WordbookData>(`data/wordbooks/${meta.id}.json`))
+        );
+        const builtInMap: Record<string, WordbookData> = {};
+        for (const bp of bookPayloads) {
+          builtInMap[bp.id] = bp;
+        }
+
+        if (cancelled) return;
+
+        setSettings(savedSettings);
+        setProgressMap(savedProgress);
+        setCheckins(savedCheckins);
+        setCustomBooks(savedCustomBooks);
+        setCustomPassages(savedCustomPassages);
+        setDictCore(dictData);
+        setLemmaMap(lemmaData);
+        setBuiltInBookMetas(booksIndex);
+        setLoadedBuiltInBooks(builtInMap);
+        setCuratedPassages(
+          hkuPassagesRaw.map((p) => ({
+            ...p,
+            source: 'curated' as const,
+          }))
+        );
+        setReady(true);
+      } catch (err) {
+        if (!cancelled) {
+          setLoadError(err instanceof Error ? err.message : '初始化数据失败');
+        }
+      }
+    }
+    bootstrap();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const allBooks = useMemo<WordbookData[]>(() => {
+    const builtIns = builtInBookMetas
+      .map((m) => loadedBuiltInBooks[m.id])
+      .filter((b): b is WordbookData => Boolean(b));
+    return [...builtIns, ...customBooks];
+  }, [builtInBookMetas, loadedBuiltInBooks, customBooks]);
+
+  const selectedBooks = useMemo<WordbookData[]>(() => {
+    const idSet = new Set(settings.selectedBookIds);
+    return allBooks.filter((b) => idSet.has(b.id));
+  }, [allBooks, settings.selectedBookIds]);
+
+  const rankedWords = useMemo<RankedWord[]>(
+    () => rankWordsAcrossBooks(selectedBooks, dictCore),
+    [selectedBooks, dictCore]
+  );
+
+  const rankedWordMap = useMemo(() => {
+    const m = new Map<string, RankedWord>();
+    for (const rw of rankedWords) m.set(rw.word, rw);
+    return m;
+  }, [rankedWords]);
+
+  const activeBookWordSet = useMemo(() => {
+    const s = new Set<string>();
+    for (const rw of rankedWords) s.add(rw.word);
+    return s;
+  }, [rankedWords]);
+
+  const todayKey = getTodayDateStr();
+  const todayCheckin = checkins[todayKey];
+
+  const dailyPlan = useMemo<DailyPlan>(
+    () => buildDailyPlan(settings, progressMap, rankedWords, todayCheckin),
+    [settings, progressMap, rankedWords, todayCheckin]
+  );
+
+  const starredQueue = useMemo(() => buildStarredDrillQueue(progressMap), [progressMap]);
+  const streakDays = useMemo(() => computeStreak(checkins), [checkins]);
+
+  const allPassages = useMemo(
+    () => [...customPassages, ...curatedPassages],
+    [customPassages, curatedPassages]
+  );
+
+  const buildCurrentSyncPayload = useCallback(
+    (
+      overrideSettings?: UserSettings,
+      overrideProgress?: Record<string, WordProgress>,
+      overrideCheckins?: Record<string, CheckinRecord>,
+      overrideCustomBooks?: WordbookData[],
+      overrideCustomPassages?: PassageItem[]
+    ): SyncPayload => ({
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      settings: stripLocalOnlySettings(overrideSettings || settings),
+      progress: overrideProgress || progressMap,
+      checkins: overrideCheckins || checkins,
+      customBooks: overrideCustomBooks || customBooks,
+      customPassages: overrideCustomPassages || customPassages,
+    }),
+    [settings, progressMap, checkins, customBooks, customPassages]
+  );
+
+  const applyMergedPayload = useCallback(
+    async (merged: SyncPayload, extraSettingsPatch?: Partial<UserSettings>) => {
+      const nextSettings: UserSettings = {
+        ...settings,
+        ...merged.settings,
+        ...(extraSettingsPatch || {}),
+      };
+      await saveSettings(nextSettings);
+      await bulkSaveProgress(Object.values(merged.progress));
+      await bulkSaveCheckins(Object.values(merged.checkins));
+      for (const b of merged.customBooks) {
+        await saveCustomBook(b);
+      }
+      for (const p of merged.customPassages) {
+        await saveCustomPassage(p);
+      }
+      setSettings(nextSettings);
+      setProgressMap(merged.progress);
+      setCheckins(merged.checkins);
+      setCustomBooks(merged.customBooks);
+      setCustomPassages(merged.customPassages);
+    },
+    [settings]
+  );
+
+  const syncNow = useCallback(
+    async (silent = false) => {
+      if (!settings.gistToken.trim()) {
+        if (!silent) {
+          setSyncStatus('error');
+          setSyncMessage('请先在设置中配置 GitHub Token（gist 权限）');
+        }
+        return;
+      }
+      setSyncStatus('syncing');
+      setSyncMessage('正在与 GitHub 私有 Gist 双向同步…');
+      try {
+        const localPayload = buildCurrentSyncPayload();
+        const { gistId, merged, syncedAt } = await syncWithGitHubGist(
+          settings.gistToken,
+          settings.gistId,
+          localPayload
+        );
+        await applyMergedPayload(merged, { gistId, lastSyncedAt: syncedAt });
+        setSyncStatus('ok');
+        setSyncMessage(`已同步 · ${new Date(syncedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`);
+        if (!silent) showToast('已与 GitHub Gist 完成跨端同步');
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '同步失败';
+        setSyncStatus('error');
+        setSyncMessage(msg);
+        if (!silent) showToast(`同步失败：${msg}`);
+      }
+    },
+    [settings.gistToken, settings.gistId, buildCurrentSyncPayload, applyMergedPayload, showToast]
+  );
+
+  // Auto-pull from Gist once on app launch if user enabled autoSync
+  useEffect(() => {
+    if (ready && settings.autoSync && settings.gistToken.trim()) {
+      void syncNow(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready]);
+
+  const updateSettings = useCallback(
+    async (patch: Partial<UserSettings>) => {
+      const next: UserSettings = {
+        ...settings,
+        ...patch,
+        updatedAt: new Date().toISOString(),
+      };
+      setSettings(next);
+      await saveSettings(next);
+    },
+    [settings]
+  );
+
+  const bumpTodayCheckin = useCallback(
+    async (delta: { newWords?: number; reviewWords?: number; passages?: number; minutes?: number }) => {
+      const date = getTodayDateStr();
+      const prev = checkins[date] || {
+        date,
+        newWordsCount: 0,
+        reviewWordsCount: 0,
+        passagesRead: 0,
+        minutesSpent: 0,
+        goalCompleted: false,
+        updatedAt: new Date().toISOString(),
+      };
+      const newWordsCount = prev.newWordsCount + (delta.newWords || 0);
+      const reviewWordsCount = prev.reviewWordsCount + (delta.reviewWords || 0);
+      const passagesRead = prev.passagesRead + (delta.passages || 0);
+      const minutesSpent = prev.minutesSpent + (delta.minutes || 0);
+
+      const totalTodayGoal = settings.dailyNewLimit + dailyPlan.effectiveReviewLimit;
+      const doneToday = newWordsCount + reviewWordsCount;
+      const goalCompleted =
+        prev.goalCompleted || (totalTodayGoal > 0 && doneToday >= Math.min(totalTodayGoal, settings.dailyNewLimit));
+
+      const nextRec: CheckinRecord = {
+        date,
+        newWordsCount,
+        reviewWordsCount,
+        passagesRead,
+        minutesSpent,
+        goalCompleted,
+        updatedAt: new Date().toISOString(),
+      };
+
+      setCheckins((curr) => ({ ...curr, [date]: nextRec }));
+      await saveCheckin(nextRec);
+      return nextRec;
+    },
+    [checkins, settings.dailyNewLimit, dailyPlan.effectiveReviewLimit]
+  );
+
+  const reviewWord = useCallback(
+    async (word: string, grade: ReviewGrade, contextSentence?: string) => {
+      const key = word.trim().toLowerCase();
+      if (!key) return;
+      const existing = progressMap[key];
+      const { updated, isNewWord } = applyWordReview(key, existing, grade);
+      if (contextSentence && !updated.contextSentence) {
+        updated.contextSentence = contextSentence;
+      }
+
+      setProgressMap((curr) => ({ ...curr, [key]: updated }));
+      await saveWordProgress(updated);
+      await bumpTodayCheckin({
+        newWords: isNewWord ? 1 : 0,
+        reviewWords: isNewWord ? 0 : 1,
+      });
+    },
+    [progressMap, bumpTodayCheckin]
+  );
+
+  const toggleStarWord = useCallback(
+    async (word: string, contextSentence?: string, passageId?: string) => {
+      const key = word.trim().toLowerCase();
+      if (!key) return;
+      const existing = progressMap[key];
+      const nextStarred = !(existing?.starred ?? false);
+      const next: WordProgress = {
+        word: key,
+        card: existing?.card ?? null,
+        starred: nextStarred,
+        inExtraQueue: existing?.inExtraQueue ?? false,
+        mastered: existing?.mastered ?? false,
+        note: existing?.note ?? '',
+        contextSentence: contextSentence || existing?.contextSentence || '',
+        contextPassageId: passageId || existing?.contextPassageId,
+        reviewCount: existing?.reviewCount ?? 0,
+        lastReviewedAt: existing?.lastReviewedAt,
+        updatedAt: new Date().toISOString(),
+      };
+      setProgressMap((curr) => ({ ...curr, [key]: next }));
+      await saveWordProgress(next);
+      showToast(nextStarred ? `已加入重点单词本：${key}` : `已移出重点单词本：${key}`);
+    },
+    [progressMap, showToast]
+  );
+
+  const toggleExtraQueueWord = useCallback(
+    async (word: string, contextSentence?: string) => {
+      const key = word.trim().toLowerCase();
+      if (!key) return;
+      const existing = progressMap[key];
+      const nextQueued = !(existing?.inExtraQueue ?? false);
+      const next: WordProgress = {
+        word: key,
+        card: existing?.card ?? null,
+        starred: existing?.starred ?? false,
+        inExtraQueue: nextQueued,
+        mastered: nextQueued ? false : existing?.mastered ?? false,
+        note: existing?.note ?? '',
+        contextSentence: contextSentence || existing?.contextSentence || '',
+        contextPassageId: existing?.contextPassageId,
+        reviewCount: existing?.reviewCount ?? 0,
+        lastReviewedAt: existing?.lastReviewedAt,
+        updatedAt: new Date().toISOString(),
+      };
+      setProgressMap((curr) => ({ ...curr, [key]: next }));
+      await saveWordProgress(next);
+      showToast(nextQueued ? `已加入待背词列表：${key}` : `已移出待背词列表：${key}`);
+    },
+    [progressMap, showToast]
+  );
+
+  const updateWordNote = useCallback(
+    async (word: string, note: string) => {
+      const key = word.trim().toLowerCase();
+      const existing = progressMap[key];
+      const next: WordProgress = {
+        word: key,
+        card: existing?.card ?? null,
+        starred: existing?.starred ?? false,
+        inExtraQueue: existing?.inExtraQueue ?? false,
+        mastered: existing?.mastered ?? false,
+        note,
+        contextSentence: existing?.contextSentence ?? '',
+        contextPassageId: existing?.contextPassageId,
+        reviewCount: existing?.reviewCount ?? 0,
+        lastReviewedAt: existing?.lastReviewedAt,
+        updatedAt: new Date().toISOString(),
+      };
+      setProgressMap((curr) => ({ ...curr, [key]: next }));
+      await saveWordProgress(next);
+    },
+    [progressMap]
+  );
+
+  const markWordMastered = useCallback(
+    async (word: string, mastered: boolean) => {
+      const key = word.trim().toLowerCase();
+      const existing = progressMap[key];
+      const next: WordProgress = {
+        word: key,
+        card: existing?.card ?? null,
+        starred: existing?.starred ?? false,
+        inExtraQueue: mastered ? false : existing?.inExtraQueue ?? false,
+        mastered,
+        note: existing?.note ?? '',
+        contextSentence: existing?.contextSentence ?? '',
+        contextPassageId: existing?.contextPassageId,
+        reviewCount: existing?.reviewCount ?? 0,
+        lastReviewedAt: existing?.lastReviewedAt,
+        updatedAt: new Date().toISOString(),
+      };
+      setProgressMap((curr) => ({ ...curr, [key]: next }));
+      await saveWordProgress(next);
+      showToast(mastered ? `已标记熟词：${key}` : `已重新纳入学习：${key}`);
+    },
+    [progressMap, showToast]
+  );
+
+  const recordPassageCompleted = useCallback(
+    async (_passageId: string, minutes = 3) => {
+      await bumpTodayCheckin({ passages: 1, minutes });
+      showToast('本篇段落精读已计入今日打卡！');
+    },
+    [bumpTodayCheckin, showToast]
+  );
+
+  const addCustomWordbook = useCallback(
+    async (book: WordbookData) => {
+      await saveCustomBook(book);
+      setCustomBooks((prev) => [...prev, book]);
+      const nextSelected = Array.from(new Set([...settings.selectedBookIds, book.id]));
+      await updateSettings({ selectedBookIds: nextSelected });
+      showToast(`已添加并启用词书「${book.name}」（${book.wordCount} 词）`);
+    },
+    [settings.selectedBookIds, updateSettings, showToast]
+  );
+
+  const removeCustomWordbook = useCallback(
+    async (id: string) => {
+      await deleteCustomBook(id);
+      setCustomBooks((prev) => prev.filter((b) => b.id !== id));
+      if (settings.selectedBookIds.includes(id)) {
+        await updateSettings({
+          selectedBookIds: settings.selectedBookIds.filter((bid) => bid !== id),
+        });
+      }
+      showToast('已删除自定义词书');
+    },
+    [settings.selectedBookIds, updateSettings, showToast]
+  );
+
+  const addCustomPassage = useCallback(
+    async (passage: PassageItem) => {
+      await saveCustomPassage(passage);
+      setCustomPassages((prev) => [passage, ...prev.filter((p) => p.id !== passage.id)]);
+      showToast(`已保存短文「${passage.title}」`);
+    },
+    [showToast]
+  );
+
+  const removeCustomPassage = useCallback(
+    async (id: string) => {
+      await deleteCustomPassage(id);
+      setCustomPassages((prev) => prev.filter((p) => p.id !== id));
+      showToast('已删除自定义短文');
+    },
+    [showToast]
+  );
+
+  const installCustomDictionary = useCallback(
+    async (
+      sourceName: string,
+      entries: CustomDictEntry[],
+      onProgress?: (saved: number, total: number) => void
+    ) => {
+      await replaceCustomDictEntries(entries, onProgress);
+      await updateSettings({
+        customDictName: sourceName,
+        customDictCount: entries.length,
+        preferCustomDict: true,
+      });
+      showToast(`已成功导入本地词典「${sourceName}」（${entries.length.toLocaleString()} 条）`);
+    },
+    [updateSettings, showToast]
+  );
+
+  const removeCustomDictionary = useCallback(async () => {
+    await clearCustomDict();
+    await updateSettings({
+      customDictName: '',
+      customDictCount: 0,
+    });
+    showToast('已清除本地导入的自定义词典');
+  }, [updateSettings, showToast]);
+
+  const exportBackupJson = useCallback(() => {
+    return JSON.stringify(buildCurrentSyncPayload(), null, 2);
+  }, [buildCurrentSyncPayload]);
+
+  const importBackupJson = useCallback(
+    async (jsonText: string) => {
+      const parsed = JSON.parse(jsonText) as SyncPayload;
+      if (!parsed || typeof parsed !== 'object' || !parsed.progress) {
+        throw new Error('备份文件格式无效');
+      }
+      const merged = mergeSyncPayloads(buildCurrentSyncPayload(), parsed);
+      await applyMergedPayload(merged);
+      showToast('已成功恢复并合并备份数据');
+    },
+    [buildCurrentSyncPayload, applyMergedPayload, showToast]
+  );
+
+  return (
+    <VocabContext.Provider
+      value={{
+        ready,
+        loadError,
+        dictCore,
+        lemmaMap,
+        builtInBookMetas,
+        allBooks,
+        selectedBooks,
+        customBooks,
+        curatedPassages,
+        customPassages,
+        allPassages,
+        settings,
+        progressMap,
+        checkins,
+        rankedWords,
+        rankedWordMap,
+        activeBookWordSet,
+        dailyPlan,
+        starredQueue,
+        streakDays,
+        syncStatus,
+        syncMessage,
+        toastMessage,
+        showToast,
+        updateSettings,
+        reviewWord,
+        toggleStarWord,
+        toggleExtraQueueWord,
+        updateWordNote,
+        markWordMastered,
+        recordPassageCompleted,
+        addCustomWordbook,
+        removeCustomWordbook,
+        addCustomPassage,
+        removeCustomPassage,
+        installCustomDictionary,
+        removeCustomDictionary,
+        syncNow,
+        exportBackupJson,
+        importBackupJson,
+      }}
+    >
+      {children}
+    </VocabContext.Provider>
+  );
+};
+
+export function useVocab(): VocabContextValue {
+  const ctx = useContext(VocabContext);
+  if (!ctx) throw new Error('useVocab must be used within VocabProvider');
+  return ctx;
+}

@@ -1,0 +1,161 @@
+@import "tailwindcss";
+
+:root {
+  --bg-paper: #FAF8F3;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #F3EFE6;
+  --bg-elevated: #FFFDF9;
+  --ink-primary: #1C1917;
+  --ink-secondary: #57534E;
+  --ink-muted: #78716C;
+  --border-hairline: #E5DFD3;
+  --border-strong: #D3C9B8;
+  --accent-oxford: #1B4D3E;
+  --accent-oxford-soft: #E6F0EC;
+  --accent-amber: #C26D1F;
+  --accent-amber-bg: #FCECD6;
+  --accent-amber-border: #E8B87E;
+  --accent-crimson: #B83B3B;
+  --accent-crimson-bg: #FBE9E8;
+  --accent-slate: #2B5B84;
+  --font-serif: 'Newsreader', 'Georgia', 'Times New Roman', serif;
+  --font-sans: 'Inter', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', sans-serif;
+}
+
+.dark {
+  --bg-paper: #161513;
+  --bg-surface: #201E1B;
+  --bg-subtle: #292622;
+  --bg-elevated: #26231F;
+  --ink-primary: #EAE4D7;
+  --ink-secondary: #B5ADA0;
+  --ink-muted: #8A8275;
+  --border-hairline: #34302A;
+  --border-strong: #4A443C;
+  --accent-oxford: #4CA688;
+  --accent-oxford-soft: #1B332B;
+  --accent-amber: #E39B4B;
+  --accent-amber-bg: #3A2B18;
+  --accent-amber-border: #785226;
+  --accent-crimson: #E06C6C;
+  --accent-crimson-bg: #3A1F1F;
+  --accent-slate: #6BA3D6;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg-paper);
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.font-editorial {
+  font-family: var(--font-serif);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Editorial card styling: crisp hairlines, calm hover micro-lift, zero heavy slop shadows */
+.editorial-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: 14px;
+  transition: border-color 0.18s ease, transform 0.18s ease;
+}
+
+.editorial-card-interactive:hover {
+  border-color: var(--border-strong);
+  transform: translateY(-1px);
+}
+
+/* Interactive vocabulary tokens inside English reading passages */
+.vocab-token {
+  cursor: pointer;
+  border-radius: 4px;
+  padding: 0 2px;
+  margin: 0 -1px;
+  transition: background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.vocab-token:hover {
+  background-color: var(--bg-subtle);
+}
+
+.vocab-token-today {
+  background-color: var(--accent-amber-bg);
+  border-bottom: 2px solid var(--accent-amber);
+  color: var(--ink-primary);
+  font-weight: 500;
+}
+
+.vocab-token-today:hover {
+  filter: brightness(0.96);
+}
+
+.vocab-token-starred {
+  background-color: var(--accent-crimson-bg);
+  border-bottom: 2px solid var(--accent-crimson);
+  color: var(--ink-primary);
+  font-weight: 500;
+}
+
+.vocab-token-inbooks {
+  border-bottom: 1.5px dotted var(--accent-oxford);
+}
+
+.vocab-token-selected {
+  outline: 2px solid var(--accent-oxford);
+  outline-offset: 1px;
+  background-color: var(--accent-oxford-soft) !important;
+}
+
+/* Sanitized Oxford MDX HTML rendering */
+.oxford-mdx-body {
+  font-size: 0.92rem;
+  line-height: 1.65;
+  color: var(--ink-primary);
+}
+.oxford-mdx-body p,
+.oxford-mdx-body div {
+  margin: 0.3em 0;
+}
+.oxford-mdx-body b,
+.oxford-mdx-body strong {
+  color: var(--accent-oxford);
+}
+.oxford-mdx-body i,
+.oxford-mdx-body em {
+  color: var(--ink-secondary);
+}
+
+/* Safe area padding for iPhone / iPad PWA bottom bar */
+.pb-safe {
+  padding-bottom: max(0.65rem, env(safe-area-inset-bottom));
+}
+
+@keyframes gentleFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-in {
+  animation: gentleFadeIn 0.24s ease-out both;
+}
