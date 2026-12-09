@@ -651,7 +651,7 @@ export const SettingsPage: React.FC = () => {
                   setCloudTestResult(null);
                   void updateSettings({ cloudApiBaseUrl: e.target.value });
                 }}
-                placeholder="例如 https://lexicontext.your-name.workers.dev（同域托管留空即可）"
+                placeholder="例如 https://english-words-recital.your-name.workers.dev（同域托管留空即可）"
                 className="flex-1"
               />
               <Button

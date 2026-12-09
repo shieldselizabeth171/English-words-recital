@@ -17,14 +17,14 @@ LexiContext 的核心背单词、词典点查、FSRS 曲线和 GitHub Pages 前�
 
 1. 登录 [Cloudflare Dashboard](https://dash.cloudflare.com/) → 左侧进入 **Workers & Pages** → 点击 **Create** → 选择 **Import a repository**，授权并选中仓库 `shieldselizabeth171/English-words-recital`。
 2. 确认构建参数如下：
-   - **Project name**：`lexicontext`（必须与根目录 [wrangler.toml](../wrangler.toml) 中的 `name` 一致）
+   - **Project name**：`english-words-recital`（必须与根目录 [wrangler.toml](../wrangler.toml) 中的 `name` 一致）
    - **Build command**：`npm run build`
    - **Deploy command**：`npx wrangler deploy`（保持默认）
    - **Root directory**：`/`（保持默认根目录，不要填 `/worker`）
 3. 点击 **Save and Deploy** 等待约 1 分钟构建完成，**无需填任何 API Key** 即直接上线！
-4. 验证部署：访问 `https://lexicontext.<你的子域>.workers.dev/api/health`，若返回 `{"ok":true,"aiConfigured":true,"aiProvider":"cloudflare-workers-ai",...}` 即代表前后端与免费 AI 均已就绪。
+4. 验证部署：访问 `https://english-words-recital.<你的子域>.workers.dev/api/health`（本仓库线上地址：`https://english-words-recital.shiwen-pages.workers.dev/api/health`），若返回 `{"ok":true,"aiConfigured":true,"aiProvider":"cloudflare-workers-ai",...}` 即代表前后端与免费 AI 均已就绪。
 5. （可选进阶）：如果你后续想把公共模型切换为 Google Gemini / DeepSeek，或加固防刷凭证，进入 Worker → **Settings → Variables and Secrets → Add** 添加 `QUOTA_SECRET`（Type 选 **Secret**，32 位随机字符）和 `LLM_API_KEY`（Type 选 **Secret**）即可。
-6. （可选）如果你还希望原 GitHub Pages 地址默认直连这个 Workers 后端，在 GitHub 仓库配置变量 `VITE_API_BASE_URL=https://lexicontext.<你的子域>.workers.dev` 重新构建，或在网页「设置同步 → 云端语境服务地址」填入该域名即可。
+6. （可选）原 GitHub Pages 工作流 [.github/workflows/deploy.yml](../.github/workflows/deploy.yml) 已默认配置 `VITE_API_BASE_URL=https://english-words-recital.shiwen-pages.workers.dev`；如需改用其他后端地址，可在 GitHub 仓库配置变量 `VITE_API_BASE_URL` 覆盖后重新构建，或在网页「设置同步 → 云端语境服务地址」填入对应域名。
 
 ---
 

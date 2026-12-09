@@ -37,6 +37,8 @@ jobs:
         run: node scripts/fetch-daily-news.mjs || true
 
       - name: Build production bundle
+        env:
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || 'https://english-words-recital.shiwen-pages.workers.dev' }}
         run: npm run build
 
       - name: Upload Pages artifact

@@ -4,7 +4,8 @@
 
 面向所有希望高效扩充词汇量、通过**文本段落语境记忆 + 常规闪卡巩固**提升阅读与表达能力的学习者打造的开源英语词汇 Web 应用（PWA，支持 iPhone / iPad 添加到主屏幕离线使用，并支持通过 GitHub 私有 Gist 跨端同步）。
 
-在线地址：https://shieldselizabeth171.github.io/English-words-recital/
+在线地址（Cloudflare Workers 全栈版，含免 Key AI 精读与网页抓取）：https://english-words-recital.shiwen-pages.workers.dev/  
+GitHub Pages 静态镜像：https://shieldselizabeth171.github.io/English-words-recital/
 
 ## 核心特性
 
