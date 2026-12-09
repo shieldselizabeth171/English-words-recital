@@ -10,13 +10,18 @@ binding = "ASSETS"
 not_found_handling = "single-page-application"
 run_worker_first = ["/api/*"]
 
+# 免费 Cloudflare Workers AI 绑定（每天自带 10,000 Neurons 免费额度，免外部 API Key 即可运行）
+[ai]
+binding = "AI"
+
 [vars]
+CF_AI_MODEL = "@cf/zai-org/glm-4.7-flash"
 LLM_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
 LLM_MODEL = "gemini-3.5-flash-lite"
 PUBLIC_DAILY_LIMIT = "5"
 ALLOWED_ORIGINS = "https://shieldselizabeth171.github.io"
 
-# Sensitive runtime secrets must be set in Cloudflare Dashboard
-# (Worker -> Settings -> Variables and Secrets, Type = Secret) or via CLI:
-#   npx wrangler secret put LLM_API_KEY
-#   npx wrangler secret put QUOTA_SECRET
+# 可选进阶升级：若后续想改用 Gemini / DeepSeek 外部 API，或在多访客防刷上加固配额签名，
+# 可在 Cloudflare Dashboard (Worker -> Settings -> Variables and Secrets, Type = Secret) 添加：
+#   LLM_API_KEY
+#   QUOTA_SECRET

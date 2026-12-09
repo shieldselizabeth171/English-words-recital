@@ -153,14 +153,34 @@ describe('Server passage generator & coverage auto-repair', () => {
     }
   });
 
-  it('handles /api/health endpoint cleanly via router', async () => {
+  it('handles /api/health endpoint cleanly via router for custom-llm and Workers AI', async () => {
     const req = new Request('https://example.com/api/health', { method: 'GET' });
     const res = await handleApiRequest(req, { LLM_API_KEY: 'sk-test', PUBLIC_DAILY_LIMIT: '5' });
     expect(res.status).toBe(200);
-    const data = (await res.json()) as { ok: boolean; aiConfigured: boolean; dailyLimit: number };
+    const data = (await res.json()) as {
+      ok: boolean;
+      aiConfigured: boolean;
+      aiProvider: string;
+      dailyLimit: number;
+    };
     expect(data.ok).toBe(true);
     expect(data.aiConfigured).toBe(true);
+    expect(data.aiProvider).toBe('custom-llm');
     expect(data.dailyLimit).toBe(5);
+
+    const workersAiRes = await handleApiRequest(req, {
+      AI: { run: async () => ({ response: '{}' }) },
+      PUBLIC_DAILY_LIMIT: '5',
+    });
+    expect(workersAiRes.status).toBe(200);
+    const cfData = (await workersAiRes.json()) as {
+      ok: boolean;
+      aiConfigured: boolean;
+      aiProvider: string;
+    };
+    expect(cfData.ok).toBe(true);
+    expect(cfData.aiConfigured).toBe(true);
+    expect(cfData.aiProvider).toBe('cloudflare-workers-ai');
   });
 
   it('reflects same-origin workers.dev requests even when ALLOWED_ORIGINS lists another origin', async () => {
@@ -174,6 +194,75 @@ describe('Server passage generator & coverage auto-repair', () => {
     });
     expect(res.status).toBe(200);
     expect(res.headers.get('Access-Control-Allow-Origin')).toBe('https://lexicontext.demo.workers.dev');
+  });
+
+  it('generates passages using free Cloudflare Workers AI binding, repairs omitted words once, and maps 3036 errors', async () => {
+    const aiRunMock = vi
+      .fn()
+      // First pass wrapped in <think> + choices[0].message.content omitting 'scrutiny'
+      .mockResolvedValueOnce({
+        choices: [
+          {
+            message: {
+              content:
+                '<think>drafting silently</think>```json\n' +
+                JSON.stringify({
+                  title: 'Coastal Grid Draft',
+                  content: 'Resilient planners advocate pragmatic energy reforms.',
+                  prompt: 'How do pragmatic grids stay resilient?',
+                }) +
+                '\n```',
+            },
+          },
+        ],
+      })
+      // Second repair pass returned as parsed object in `response`
+      .mockResolvedValueOnce({
+        response: {
+          title: 'Coastal Grid Final',
+          content: 'Resilient planners advocate pragmatic reforms under public scrutiny.',
+          prompt: 'Why does scrutiny strengthen resilient systems?',
+        },
+      });
+
+    const req = new Request('https://lexicontext.demo.workers.dev/api/generate-passage', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '203.0.113.88' },
+      body: JSON.stringify({
+        targetWords: ['resilient', 'advocate', 'pragmatic', 'scrutiny'],
+        topic: 'Energy Policy',
+        style: 'editorial',
+      }),
+    });
+
+    const res = await handleGeneratePassage(req, {
+      AI: { run: aiRunMock },
+      PUBLIC_DAILY_LIMIT: '5',
+      QUOTA_SECRET: 'workers-ai-secret',
+    });
+
+    expect(res.status).toBe(200);
+    expect(aiRunMock).toHaveBeenCalledTimes(2);
+    expect(aiRunMock.mock.calls[0][0]).toBe('@cf/zai-org/glm-4.7-flash');
+    expect(res.body.title).toBe('Coastal Grid Final');
+    expect(res.body.missingWords).toEqual([]);
+    expect((res.body.quota as { used: number; remaining: number }).used).toBe(1);
+    expect((res.body.quota as { used: number; remaining: number }).remaining).toBe(4);
+
+    // Verify 3036 daily neurons exhausted error maps cleanly
+    const exhaustedReq = new Request('https://lexicontext.demo.workers.dev/api/generate-passage', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '203.0.113.89' },
+      body: JSON.stringify({ targetWords: ['resilient'], topic: 'Test' }),
+    });
+    await expect(
+      handleGeneratePassage(exhaustedReq, {
+        AI: {
+          run: vi.fn().mockRejectedValueOnce({ code: 3036, message: 'Daily free allocation of 10,000 neurons exceeded' }),
+        },
+        QUOTA_SECRET: 'workers-ai-secret',
+      })
+    ).rejects.toThrow('10,000 Neurons');
   });
 });
 

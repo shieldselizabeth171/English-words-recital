@@ -31,6 +31,28 @@ const STYLE_DIRECTIVES: Record<string, string> = {
     'Adapt the provided real-world news story faithfully into a cohesive reading passage that preserves its factual storyline while naturally weaving in every target word.',
 };
 
+export const DEFAULT_CF_AI_MODEL = '@cf/zai-org/glm-4.7-flash';
+
+export function hasExternalLlmConfigured(env: ServerEnv): boolean {
+  return Boolean((env.LLM_API_KEY || '').trim());
+}
+
+export function hasWorkersAiConfigured(env: ServerEnv): boolean {
+  return Boolean(env.AI && typeof env.AI.run === 'function');
+}
+
+export function isServerAiConfigured(env: ServerEnv): boolean {
+  return hasExternalLlmConfigured(env) || hasWorkersAiConfigured(env);
+}
+
+export function resolveServerAiProvider(
+  env: ServerEnv
+): 'custom-llm' | 'cloudflare-workers-ai' | 'none' {
+  if (hasExternalLlmConfigured(env)) return 'custom-llm';
+  if (hasWorkersAiConfigured(env)) return 'cloudflare-workers-ai';
+  return 'none';
+}
+
 function isNativeGemini(baseUrl: string, apiKey: string): boolean {
   const u = baseUrl.trim().toLowerCase();
   const k = apiKey.trim();
@@ -39,12 +61,133 @@ function isNativeGemini(baseUrl: string, apiKey: string): boolean {
   return false;
 }
 
+function extractWorkersAiText(result: unknown): string {
+  if (result == null) return '';
+  if (typeof result === 'string') return result.trim();
+  if (typeof result !== 'object') return '';
+
+  const rec = result as Record<string, unknown>;
+  const choices = Array.isArray(rec.choices) ? rec.choices : null;
+  const firstChoice = choices?.[0] as Record<string, unknown> | undefined;
+  const message = (firstChoice?.message || firstChoice?.delta) as
+    | Record<string, unknown>
+    | undefined;
+  if (message) {
+    if (typeof message.content === 'string') return message.content.trim();
+    if (message.content && typeof message.content === 'object') {
+      return JSON.stringify(message.content);
+    }
+  }
+
+  if (typeof rec.response === 'string') return rec.response.trim();
+  if (rec.response && typeof rec.response === 'object') {
+    return JSON.stringify(rec.response);
+  }
+
+  if (typeof rec.result === 'string') return rec.result.trim();
+  if (rec.result && typeof rec.result === 'object') {
+    const inner = rec.result as Record<string, unknown>;
+    if (typeof inner.response === 'string') return inner.response.trim();
+    if (inner.response && typeof inner.response === 'object') {
+      return JSON.stringify(inner.response);
+    }
+    if (typeof inner.title === 'string' || typeof inner.content === 'string') {
+      return JSON.stringify(inner);
+    }
+  }
+
+  if (typeof rec.title === 'string' || typeof rec.content === 'string') {
+    return JSON.stringify(rec);
+  }
+
+  return '';
+}
+
+function mapWorkersAiError(err: unknown): Error {
+  const rec = err && typeof err === 'object' ? (err as Record<string, unknown>) : {};
+  const status = rec.status ?? rec.statusCode ?? '';
+  const code = rec.code ?? rec.internalCode ?? '';
+  const rawMessage = err instanceof Error ? err.message : String(rec.message || err || '');
+  const blob = `${status} ${code} ${rawMessage}`;
+
+  if (/3036|daily free allocation|10,000 neurons|10000 neurons|Account limited/i.test(blob)) {
+    return new Error(
+      'Cloudflare Workers AI 今日免费公共额度（10,000 Neurons/天，北京时间 08:00 恢复）已用完，可在「设置同步」填写个人免费 Gemini API Key 继续生成。'
+    );
+  }
+  if (/3040|capacity temporarily exceeded|Out of capacity/i.test(blob)) {
+    return new Error('Cloudflare Workers AI 当前请求繁忙，请稍后重试。');
+  }
+  if (/3007|3008|\btimeout\b|timed out/i.test(blob)) {
+    return new Error('Cloudflare Workers AI 生成超时，请稍后再试。');
+  }
+  if (/5035|Workers Paid|requires a paid/i.test(blob)) {
+    return new Error(
+      '当前配置的 Workers AI 模型需要付费账单，建议使用免费模型 @cf/zai-org/glm-4.7-flash。'
+    );
+  }
+
+  return new Error(`Cloudflare Workers AI 调用失败：${rawMessage.slice(0, 140) || '未知错误'}`);
+}
+
+async function callWorkersAi(
+  env: ServerEnv,
+  systemPrompt: string,
+  userPrompt: string,
+  temperature: number
+): Promise<string> {
+  if (!hasWorkersAiConfigured(env)) {
+    throw new Error('未检测到 Cloudflare Workers AI 绑定。');
+  }
+  const model = (env.CF_AI_MODEL || DEFAULT_CF_AI_MODEL).trim();
+  let result: unknown;
+  try {
+    result = await env.AI!.run(model, {
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userPrompt },
+      ],
+      temperature,
+      max_tokens: 1400,
+      max_completion_tokens: 1400,
+      response_format: { type: 'json_object' },
+      chat_template_kwargs: { enable_thinking: false },
+      reasoning_effort: null,
+    });
+  } catch (err) {
+    throw mapWorkersAiError(err);
+  }
+
+  if (result && typeof result === 'object') {
+    const rec = result as Record<string, unknown>;
+    if (rec.error) {
+      throw mapWorkersAiError(typeof rec.error === 'string' ? { message: rec.error } : rec.error);
+    }
+    if (rec.errors) {
+      throw mapWorkersAiError({ message: 'Workers AI model error' });
+    }
+  }
+
+  const text = extractWorkersAiText(result);
+  if (!text) {
+    throw new Error('Cloudflare Workers AI 返回了空内容，请稍后再试。');
+  }
+  return text;
+}
+
 async function callServerLlm(
   env: ServerEnv,
   systemPrompt: string,
   userPrompt: string,
   temperature: number
 ): Promise<string> {
+  if (!hasExternalLlmConfigured(env)) {
+    if (hasWorkersAiConfigured(env)) {
+      return callWorkersAi(env, systemPrompt, userPrompt, temperature);
+    }
+    throw new Error('服务端尚未配置公共 AI 模型。');
+  }
+
   const apiKey = (env.LLM_API_KEY || '').trim();
   const baseUrl = (env.LLM_BASE_URL || 'https://generativelanguage.googleapis.com/v1beta').trim().replace(/\/+$/, '');
   const model = (env.LLM_MODEL || 'gemini-3.5-flash-lite').trim();
@@ -109,9 +252,15 @@ async function callServerLlm(
 }
 
 function parseLlmJson(raw: string, fallbackTitle: string): { title: string; content: string; prompt: string } {
-  const match = raw.match(/\{[\s\S]*\}/);
+  const cleaned = raw
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/<thinking>[\s\S]*?<\/thinking>/gi, '')
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  const match = cleaned.match(/\{[\s\S]*\}/);
   let title = fallbackTitle;
-  let content = raw.trim();
+  let content = cleaned;
   let prompt = 'What is the central claim of this passage and how might a skeptic respond?';
 
   if (match) {
@@ -123,7 +272,7 @@ function parseLlmJson(raw: string, fallbackTitle: string): { title: string; cont
       }
       if (typeof parsed.prompt === 'string' && parsed.prompt.trim()) prompt = parsed.prompt.trim();
     } catch {
-      // keep raw text
+      // keep cleaned text
     }
   }
   return { title, content, prompt };
@@ -179,11 +328,12 @@ export async function handleGeneratePassage(
   req: Request,
   env: ServerEnv
 ): Promise<GeneratePassageApiResult> {
-  if (!(env.LLM_API_KEY || '').trim()) {
+  if (!isServerAiConfigured(env)) {
     return {
       status: 503,
       body: {
-        error: '站长尚未在云函数环境变量配置公共 LLM_API_KEY，请在「设置同步」填写个人 API Key 或联系站长配置。',
+        error:
+          '云端尚未绑定 Cloudflare Workers AI 且未配置公共 LLM_API_KEY，请在「设置同步」填写个人 API Key 或检查 wrangler.toml [ai] 绑定。',
       },
     };
   }

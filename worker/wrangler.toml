@@ -5,12 +5,16 @@ compatibility_date = "2026-03-01"
 compatibility_flags = ["nodejs_compat"]
 keep_vars = true
 
+[ai]
+binding = "AI"
+
 [vars]
+CF_AI_MODEL = "@cf/zai-org/glm-4.7-flash"
 LLM_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
 LLM_MODEL = "gemini-3.5-flash-lite"
 PUBLIC_DAILY_LIMIT = "5"
 ALLOWED_ORIGINS = "https://shieldselizabeth171.github.io"
 
-# In Cloudflare Dashboard or via CLI, set sensitive secrets:
+# Optional sensitive secrets via Dashboard or CLI:
 # npx wrangler secret put LLM_API_KEY
 # npx wrangler secret put QUOTA_SECRET

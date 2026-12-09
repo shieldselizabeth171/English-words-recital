@@ -1,5 +1,9 @@
 import { fetchAndExtractUrl } from './fetchUrl';
-import { handleGeneratePassage } from './generatePassage';
+import {
+  handleGeneratePassage,
+  isServerAiConfigured,
+  resolveServerAiProvider,
+} from './generatePassage';
 import { buildLiveNewsSnapshot } from './newsFeed';
 import { getDailyLimit, readQuotaStatus } from './rateLimit';
 import type { ServerEnv } from './types';
@@ -94,7 +98,8 @@ export async function handleApiRequest(
       const quota = await readQuotaStatus(req, env);
       return jsonResponse(req, env, 200, {
         ok: true,
-        aiConfigured: Boolean((env.LLM_API_KEY || '').trim()),
+        aiConfigured: isServerAiConfigured(env),
+        aiProvider: resolveServerAiProvider(env),
         dailyLimit: getDailyLimit(env),
         quota,
       });
