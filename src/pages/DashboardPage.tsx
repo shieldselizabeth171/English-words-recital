@@ -1,17 +1,17 @@
 import React, { useMemo, useState } from 'react';
 import {
+  ArrowRight,
   Award,
   BookOpen,
   Calendar,
-  Flame,
   Layers,
   SlidersHorizontal,
   Sparkles,
-  Star,
-  Target,
 } from 'lucide-react';
 import { CheckinHeatmapChart, ForgettingCurveChart } from '../components/Charts';
+import { Badge, Button, Card, EditorialRule } from '../components/ui';
 import { useVocab } from '../context/VocabContext';
+import { unpackDictEntry } from '../core/dictionaryService';
 import { computeForgettingCurveSeries, getTodayDateStr } from '../core/srsScheduler';
 import type { AppTab } from '../types/vocab';
 
@@ -36,6 +36,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
     starredQueue,
     selectedBooks,
     rankedWords,
+    dictCore,
     updateSettings,
     showToast,
   } = useVocab();
@@ -77,9 +78,20 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
 
   const dailyQuote = ENCOURAGEMENTS[new Date().getDate() % ENCOURAGEMENTS.length];
 
+  const topTargetPreviews = useMemo(
+    () =>
+      dailyPlan.todayAllTargets.slice(0, 9).map((w) => {
+        const core = unpackDictEntry(w, dictCore);
+        const firstLine = (core?.zh || '').split('\n')[0]?.trim() || '点击进入语境或闪卡查看';
+        return { word: w, zh: firstLine };
+      }),
+    [dailyPlan.todayAllTargets, dictCore]
+  );
+
   const badges = [
     {
       id: 'start',
+      ord: '01',
       title: '破冰启程',
       desc: '累计学习 20 词',
       unlocked: learnedTotal >= 20,
@@ -87,6 +99,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
     },
     {
       id: 'streak7',
+      ord: '02',
       title: '七日连击',
       desc: '连续打卡 7 天',
       unlocked: streakDays >= 7,
@@ -94,6 +107,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
     },
     {
       id: 'reader',
+      ord: '03',
       title: '语境精读家',
       desc: '完成 5 篇段落精读',
       unlocked: totalPassagesRead >= 5,
@@ -101,6 +115,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
     },
     {
       id: 'hku500',
+      ord: '04',
       title: '港大高频 500',
       desc: '累计攻克 500 词',
       unlocked: learnedTotal >= 500,
@@ -110,340 +125,420 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
 
   return (
     <div className="space-y-6 animate-fade-in">
-      {/* Top Editorial Banner: HKU Countdown & Streak */}
-      <section className="editorial-card p-5 sm:p-6">
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-          <div className="space-y-1.5">
-            <div className="flex items-center gap-2 text-xs font-medium text-[var(--accent-oxford)]">
-              <Target className="w-3.5 h-3.5" />
-              <span>{settings.hkuGoalTitle || '香港大学面试降分冲刺'}</span>
-              <span className="text-[var(--ink-muted)]">·</span>
-              <span className="tabular-nums text-[var(--accent-amber)] font-semibold">
-                距目标还有 {daysUntilHku} 天
-              </span>
-            </div>
-            <h1 className="font-editorial text-2xl sm:text-3xl font-semibold text-[var(--ink-primary)] tracking-tight">
-              在真实段落里，记住最有价值的词。
-            </h1>
-            <p className="text-sm text-[var(--ink-secondary)] max-w-2xl leading-relaxed">
-              {dailyQuote}
-            </p>
+      {/* Top Deep Forest Green Editorial Hero Band */}
+      <Card variant="band" className="p-5 sm:p-8 space-y-5">
+        <div className="space-y-2.5">
+          <div className="font-mono-label text-[10.5px] sm:text-[11px] text-[var(--band-accent)] flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span>ISSUE 01</span>
+            <span aria-hidden="true">·</span>
+            <span>{settings.hkuGoalTitle || 'HKU INTERVIEW PREP'}</span>
+            <span aria-hidden="true">·</span>
+            <span className="tabular-nums">{daysUntilHku} DAYS LEFT</span>
           </div>
 
-          <div className="flex items-center gap-3 self-start md:self-center shrink-0">
-            <div className="px-4 py-3 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-hairline)] text-center min-w-[92px]">
-              <div className="flex items-center justify-center gap-1 text-[var(--accent-amber)] font-bold text-xl tabular-nums">
-                <Flame className="w-5 h-5" />
+          <h1 className="font-editorial text-2xl sm:text-[34px] font-medium text-[var(--band-ink)] leading-tight tracking-tight">
+            在真实段落里，记住最有价值的词。
+          </h1>
+
+          <p className="text-xs sm:text-sm text-[var(--band-muted)] max-w-2xl leading-relaxed">
+            {dailyQuote}
+          </p>
+        </div>
+
+        <EditorialRule tone="rose" />
+
+        {/* 3-Column Typographic KPI Strip */}
+        <div className="grid grid-cols-3 gap-3 sm:gap-8">
+          <div className="min-w-0">
+            <div className="flex items-baseline gap-2 flex-wrap">
+              <span className="font-editorial text-3xl sm:text-5xl font-medium tabular-nums leading-none text-[var(--band-ink)]">
                 {streakDays}
+              </span>
+              <div className="text-[11px] sm:text-xs leading-tight">
+                <div className="text-[var(--band-ink)] font-medium">连续打卡</div>
+                <div className="font-mono-label text-[9.5px] text-[var(--band-muted)]">DAYS</div>
               </div>
-              <div className="text-[11px] text-[var(--ink-muted)] mt-0.5">连续打卡天数</div>
             </div>
-            <div className="px-4 py-3 rounded-xl bg-[var(--accent-oxford-soft)] border border-[var(--accent-oxford)]/20 text-center min-w-[92px]">
-              <div className="text-[var(--accent-oxford)] font-bold text-xl tabular-nums">
+          </div>
+
+          <div className="min-w-0">
+            <div className="flex items-baseline gap-2 flex-wrap">
+              <span className="font-editorial text-3xl sm:text-5xl font-medium tabular-nums leading-none text-[var(--band-ink)]">
                 {learnedTotal}
+              </span>
+              <div className="text-[11px] sm:text-xs leading-tight">
+                <div className="text-[var(--band-ink)] font-medium">累计已学</div>
+                <div className="font-mono-label text-[9.5px] text-[var(--band-muted)]">WORDS</div>
               </div>
-              <div className="text-[11px] text-[var(--ink-secondary)] mt-0.5">累计已学词汇</div>
+            </div>
+          </div>
+
+          <div className="min-w-0">
+            <div className="flex items-baseline gap-2 flex-wrap">
+              <span className="font-editorial text-3xl sm:text-5xl font-medium tabular-nums leading-none text-[var(--band-ink)]">
+                {pctToday}%
+              </span>
+              <div className="text-[11px] sm:text-xs leading-tight">
+                <div className="text-[var(--band-ink)] font-medium">今日完成</div>
+                <div className="font-mono-label text-[9.5px] text-[var(--band-muted)]">
+                  PROGRESS
+                </div>
+              </div>
             </div>
           </div>
         </div>
-      </section>
+      </Card>
 
-      {/* Main Action Grid: Today's Study Plan + Dual Modes */}
+      {/* Main Action Grid: Left 7 cols Study Plan + Right 5 cols Starred & Priority Words */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Left 7 cols: Today's Plan & Flexible Controls */}
-        <div className="lg:col-span-7 editorial-card p-5 sm:p-6 space-y-5">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <h2 className="text-base font-semibold text-[var(--ink-primary)]">今日科学背诵计划</h2>
-              <p className="text-xs text-[var(--ink-muted)] mt-0.5">
-                已启用 {selectedBooks.map((b) => b.shortName).join(' + ') || '未选择词书'} · 交集高优队列共{' '}
-                <span className="tabular-nums">{rankedWords.length.toLocaleString()}</span> 词
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowPlanAdjuster((v) => !v)}
-              className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] hover:border-[var(--accent-oxford)] text-[var(--ink-primary)] cursor-pointer transition-colors"
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-              调整今日词数
-            </button>
-          </div>
-
-          {/* Inline Plan Adjuster (user can modify BOTH daily new limit AND daily review limit) */}
-          {showPlanAdjuster && (
-            <div className="rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-hairline)] p-4 space-y-3.5 animate-fade-in">
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium text-[var(--ink-primary)]">每日新学词数</span>
-                  <span className="tabular-nums font-semibold text-[var(--accent-oxford)]">
-                    {settings.dailyNewLimit} 词 / 天
-                  </span>
+        <Card className="lg:col-span-7 p-5 sm:p-6 space-y-5 flex flex-col justify-between">
+          <div className="space-y-5">
+            <div className="flex items-start justify-between gap-3 flex-wrap">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2 className="font-editorial text-xl font-medium text-[var(--ink-primary)]">
+                    今日科学背诵计划
+                  </h2>
+                  <Badge variant="rose-solid" mono>
+                    DAY {Math.max(1, streakDays)}
+                  </Badge>
                 </div>
-                <input
-                  type="range"
-                  min={5}
-                  max={80}
-                  step={5}
-                  value={settings.dailyNewLimit}
-                  onChange={(e) => updateSettings({ dailyNewLimit: Number(e.target.value) })}
-                  className="w-full accent-[var(--accent-oxford)]"
+                <p className="text-xs text-[var(--ink-muted)]">
+                  已启用 {selectedBooks.map((b) => b.shortName).join(' + ') || '未选择词书'} · 交集高优队列共{' '}
+                  <span className="font-mono tabular-nums text-[var(--ink-secondary)]">
+                    {rankedWords.length.toLocaleString()}
+                  </span>{' '}
+                  词
+                </p>
+              </div>
+
+              <Button
+                variant="subtle"
+                size="xs"
+                onClick={() => setShowPlanAdjuster((v) => !v)}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                调整今日词数
+              </Button>
+            </div>
+
+            {/* Inline Plan Adjuster */}
+            {showPlanAdjuster && (
+              <div className="rounded-[6px] bg-[var(--bg-subtle)]/75 border border-[var(--border-hairline)] p-4 space-y-3.5 animate-fade-in">
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-medium text-[var(--ink-primary)]">每日新学词数</span>
+                    <span className="font-mono tabular-nums font-semibold text-[var(--accent-forest)]">
+                      {settings.dailyNewLimit} 词 / 天
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={5}
+                    max={80}
+                    step={5}
+                    value={settings.dailyNewLimit}
+                    onChange={(e) => updateSettings({ dailyNewLimit: Number(e.target.value) })}
+                    className="w-full accent-[var(--accent-forest)]"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 text-xs flex-wrap">
+                    <span className="font-medium text-[var(--ink-primary)]">
+                      每日复习上限（系统建议 {dailyPlan.suggestedReviewLimit} 词，到期 {dailyPlan.totalDueCount} 词）
+                    </span>
+                    <span className="font-mono tabular-nums font-semibold text-[var(--accent-amber)]">
+                      {settings.dailyReviewLimitOverride !== null
+                        ? `自定义 ${settings.dailyReviewLimitOverride} 词`
+                        : `自动 ${dailyPlan.effectiveReviewLimit} 词`}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <input
+                      type="range"
+                      min={0}
+                      max={150}
+                      step={5}
+                      value={settings.dailyReviewLimitOverride ?? dailyPlan.effectiveReviewLimit}
+                      onChange={(e) =>
+                        updateSettings({ dailyReviewLimitOverride: Number(e.target.value) })
+                      }
+                      className="flex-1 accent-[var(--accent-amber)]"
+                    />
+                    {settings.dailyReviewLimitOverride !== null && (
+                      <Button
+                        variant="secondary"
+                        size="xs"
+                        onClick={() => {
+                          updateSettings({ dailyReviewLimitOverride: null });
+                          showToast('已恢复 FSRS 自动复习词数');
+                        }}
+                      >
+                        恢复自动
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Progress Bar + 3 Metric Cells */}
+            <div className="space-y-3">
+              <div className="flex items-baseline justify-between text-xs">
+                <span className="text-[var(--ink-secondary)]">
+                  今日进度{' '}
+                  <span className="font-mono font-semibold text-[var(--accent-forest)]">
+                    {pctToday}%
+                  </span>
+                </span>
+                <span className="font-mono text-xs tabular-nums text-[var(--ink-secondary)]">
+                  已完成 {completedToday} / {totalTargetToday} 词
+                </span>
+              </div>
+
+              <div className="h-2 w-full rounded-[2px] bg-[var(--bg-subtle)] overflow-hidden">
+                <div
+                  className="h-full rounded-[2px] transition-all duration-500"
+                  style={{ width: `${pctToday}%`, backgroundColor: 'var(--accent-forest)' }}
                 />
               </div>
 
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium text-[var(--ink-primary)]">
-                    每日复习词数上限（系统建议 {dailyPlan.suggestedReviewLimit} 词，当前到期 {dailyPlan.totalDueCount} 词）
-                  </span>
-                  <span className="tabular-nums font-semibold text-[var(--accent-amber)]">
-                    {settings.dailyReviewLimitOverride !== null
-                      ? `自定义 ${settings.dailyReviewLimitOverride} 词`
-                      : `自动 ${dailyPlan.effectiveReviewLimit} 词`}
-                  </span>
+              <div className="grid grid-cols-3 gap-2.5 sm:gap-3 pt-1">
+                <div className="rounded-[6px] bg-[var(--bg-elevated)] border border-[var(--border-hairline)] p-3">
+                  <div className="text-[11px] text-[var(--ink-muted)]">待学新词</div>
+                  <div className="font-editorial text-2xl font-medium tabular-nums text-[var(--accent-amber)] mt-1">
+                    {dailyPlan.newWords.length}
+                  </div>
+                  <div className="text-[11px] text-[var(--ink-secondary)] mt-0.5 tabular-nums">
+                    已学 {dailyPlan.completedNewToday}/{settings.dailyNewLimit}
+                  </div>
                 </div>
-                <div className="flex items-center gap-3">
-                  <input
-                    type="range"
-                    min={0}
-                    max={150}
-                    step={5}
-                    value={settings.dailyReviewLimitOverride ?? dailyPlan.effectiveReviewLimit}
-                    onChange={(e) =>
-                      updateSettings({ dailyReviewLimitOverride: Number(e.target.value) })
-                    }
-                    className="flex-1 accent-[var(--accent-amber)]"
-                  />
-                  {settings.dailyReviewLimitOverride !== null && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        updateSettings({ dailyReviewLimitOverride: null });
-                        showToast('已恢复 FSRS 自动复习词数');
-                      }}
-                      className="text-xs px-2.5 py-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] cursor-pointer"
-                    >
-                      恢复自动
-                    </button>
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
 
-          {/* Progress bar + Breakdown */}
-          <div className="space-y-2.5">
-            <div className="flex items-baseline justify-between">
-              <span className="text-xs text-[var(--ink-secondary)]">今日完成度</span>
-              <span className="text-sm font-semibold tabular-nums text-[var(--accent-oxford)]">
-                {completedToday} / {totalTargetToday} 词（{pctToday}%）
-              </span>
-            </div>
-            <div className="h-2.5 w-full rounded-full bg-[var(--bg-subtle)] overflow-hidden">
-              <div
-                className="h-full rounded-full transition-all duration-500"
-                style={{ width: `${pctToday}%`, backgroundColor: 'var(--accent-oxford)' }}
-              />
-            </div>
+                <div className="rounded-[6px] bg-[var(--bg-elevated)] border border-[var(--border-hairline)] p-3">
+                  <div className="text-[11px] text-[var(--ink-muted)]">今日复习</div>
+                  <div className="font-editorial text-2xl font-medium tabular-nums text-[var(--ink-primary)] mt-1">
+                    {dailyPlan.cappedReviewWords.length}
+                  </div>
+                  <div className="text-[11px] text-[var(--ink-secondary)] mt-0.5 tabular-nums">
+                    已复习 {dailyPlan.completedReviewToday}/{dailyPlan.effectiveReviewLimit}
+                  </div>
+                </div>
 
-            <div className="grid grid-cols-3 gap-3 pt-2">
-              <div className="rounded-xl bg-[var(--bg-paper)] border border-[var(--border-hairline)] p-3">
-                <div className="text-[11px] text-[var(--ink-muted)]">待学新词</div>
-                <div className="text-xl font-bold tabular-nums text-[var(--ink-primary)] mt-1">
-                  {dailyPlan.newWords.length}
-                </div>
-                <div className="text-[11px] text-[var(--ink-secondary)] mt-0.5">
-                  已学 {dailyPlan.completedNewToday}/{settings.dailyNewLimit}
-                </div>
-              </div>
-              <div className="rounded-xl bg-[var(--bg-paper)] border border-[var(--border-hairline)] p-3">
-                <div className="text-[11px] text-[var(--ink-muted)]">今日复习</div>
-                <div className="text-xl font-bold tabular-nums text-[var(--accent-amber)] mt-1">
-                  {dailyPlan.cappedReviewWords.length}
-                </div>
-                <div className="text-[11px] text-[var(--ink-secondary)] mt-0.5">
-                  已复习 {dailyPlan.completedReviewToday}/{dailyPlan.effectiveReviewLimit}
-                </div>
-              </div>
-              <div className="rounded-xl bg-[var(--bg-paper)] border border-[var(--border-hairline)] p-3">
-                <div className="text-[11px] text-[var(--ink-muted)]">今日精读</div>
-                <div className="text-xl font-bold tabular-nums text-[var(--accent-oxford)] mt-1">
-                  {todayRec?.passagesRead || 0} 篇
-                </div>
-                <div className="text-[11px] text-[var(--ink-secondary)] mt-0.5">
-                  累计熟词 {masteredTotal}
+                <div className="rounded-[6px] bg-[var(--bg-elevated)] border border-[var(--border-hairline)] p-3">
+                  <div className="text-[11px] text-[var(--ink-muted)]">今日精读</div>
+                  <div className="font-editorial text-2xl font-medium tabular-nums text-[var(--accent-forest)] mt-1">
+                    {todayRec?.passagesRead || 0}{' '}
+                    <span className="font-sans text-xs font-normal text-[var(--ink-muted)]">篇</span>
+                  </div>
+                  <div className="text-[11px] text-[var(--ink-secondary)] mt-0.5 tabular-nums">
+                    熟词 {masteredTotal}
+                  </div>
                 </div>
               </div>
             </div>
           </div>
 
           {/* Primary Dual-Mode CTA buttons */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
             <button
               type="button"
               onClick={() => onNavigate('paragraph')}
-              className="flex items-center justify-between p-4 rounded-xl bg-[var(--accent-oxford)] text-white hover:opacity-95 cursor-pointer transition-all text-left group"
+              className="btn-tactile flex items-center justify-between p-4 rounded-[6px] bg-[var(--band-bg)] text-[var(--band-ink)] border border-[var(--accent-forest)]/40 hover:bg-[var(--accent-forest-deep)] cursor-pointer text-left group"
             >
               <div>
-                <div className="text-xs text-white/80 flex items-center gap-1">
-                  <Sparkles className="w-3.5 h-3.5" /> 推荐主模式
+                <div className="font-mono-label text-[10px] text-[var(--band-accent)] flex items-center gap-1">
+                  <Sparkles className="w-3 h-3" /> RECOMMENDED MODE
                 </div>
-                <div className="text-base font-semibold mt-0.5">进入段落语境背诵</div>
-                <div className="text-xs text-white/75 mt-0.5">点词查义 · 原句发音 · 港大话题</div>
+                <div className="text-[15px] font-semibold mt-1">进入段落语境背诵</div>
+                <div className="text-xs text-[var(--band-muted)] mt-0.5">
+                  点词查义 · 原句发音 · 港大话题
+                </div>
               </div>
-              <BookOpen className="w-6 h-6 text-white/85 shrink-0 group-hover:translate-x-0.5 transition-transform" />
+              <BookOpen className="w-5 h-5 text-[var(--band-accent)] shrink-0 group-hover:translate-x-0.5 transition-transform" />
             </button>
 
             <button
               type="button"
               onClick={() => onNavigate('flashcard', { flashcardMode: 'daily' })}
-              className="flex items-center justify-between p-4 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] hover:border-[var(--accent-oxford)] cursor-pointer transition-all text-left group"
+              className="btn-tactile flex items-center justify-between p-4 rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] hover:border-[var(--accent-forest)] cursor-pointer text-left group"
             >
               <div>
-                <div className="text-xs text-[var(--ink-muted)]">碎片时间极速刷词</div>
-                <div className="text-base font-semibold text-[var(--ink-primary)] mt-0.5">
+                <div className="font-mono-label text-[10px] text-[var(--ink-muted)]">
+                  FLASHCARD DRILL
+                </div>
+                <div className="text-[15px] font-semibold text-[var(--ink-primary)] mt-1">
                   常规闪卡背诵模式
                 </div>
-                <div className="text-xs text-[var(--ink-secondary)] mt-0.5">
+                <div className="text-xs text-[var(--ink-secondary)] mt-0.5 tabular-nums">
                   剩余 {dailyPlan.todayAllTargets.length} 词 · 共享 FSRS 曲线
                 </div>
               </div>
-              <Layers className="w-6 h-6 text-[var(--accent-amber)] shrink-0 group-hover:translate-x-0.5 transition-transform" />
+              <Layers className="w-5 h-5 text-[var(--accent-amber)] shrink-0 group-hover:translate-x-0.5 transition-transform" />
             </button>
           </div>
-        </div>
+        </Card>
 
         {/* Right 5 cols: Starred Words Shortcut + Today's Top Intersection Preview */}
         <div className="lg:col-span-5 flex flex-col gap-5">
-          <div className="editorial-card p-5 flex items-center justify-between gap-4">
-            <div className="space-y-1">
-              <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--accent-crimson)]">
-                <Star className="w-3.5 h-3.5 fill-current" />
-                重点单词本专练
+          <Card className="p-5 flex items-center justify-between gap-4">
+            <div className="space-y-1 min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="font-editorial text-lg font-medium text-[var(--ink-primary)]">
+                  重点单词本专练
+                </h3>
+                <Badge variant="rose-solid" mono>
+                  STARRED
+                </Badge>
               </div>
-              <div className="text-lg font-semibold text-[var(--ink-primary)] tabular-nums">
-                已收藏 {starredQueue.length} 个重点难词
-              </div>
-              <p className="text-xs text-[var(--ink-secondary)]">
-                支持独立词卡强化训练与重点词上下文原句回顾
+              <p className="text-xs text-[var(--ink-secondary)] tabular-nums">
+                当前收藏 <strong className="text-[var(--accent-rose-ink)]">{starredQueue.length}</strong> 个重点高频难词
               </p>
             </div>
-            <button
-              type="button"
+
+            <Button
+              variant="rose"
+              size="sm"
               onClick={() =>
                 starredQueue.length > 0
                   ? onNavigate('flashcard', { flashcardMode: 'starred' })
                   : onNavigate('starred')
               }
-              className="shrink-0 px-3.5 py-2 rounded-lg text-xs font-medium bg-[var(--accent-crimson-bg)] text-[var(--accent-crimson)] border border-[var(--accent-crimson)]/30 hover:border-[var(--accent-crimson)] cursor-pointer transition-colors"
+              className="shrink-0"
             >
-              {starredQueue.length > 0 ? '开启专练' : '去查看'}
-            </button>
-          </div>
+              {starredQueue.length > 0 ? '立即专项巩固' : '去查看'}
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Button>
+          </Card>
 
-          <div className="editorial-card p-5 flex-1 space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-[var(--ink-primary)]">
-                今日优先推送（多词书高频交集）
-              </h3>
+          <Card className="p-5 flex-1 space-y-3.5">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="font-editorial text-lg font-medium text-[var(--ink-primary)]">
+                  今日高优交集词
+                </h3>
+                <p className="text-[11px] text-[var(--ink-muted)] mt-0.5">
+                  多考纲交集优先推送 · 港大核心高频词
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => onNavigate('wordbooks')}
-                className="text-xs text-[var(--accent-oxford)] hover:underline cursor-pointer"
+                className="text-xs text-[var(--accent-forest)] hover:underline cursor-pointer shrink-0 font-medium"
               >
                 切换词书
               </button>
             </div>
-            <div className="flex flex-wrap gap-1.5">
-              {dailyPlan.todayAllTargets.slice(0, 12).map((w) => (
-                <span
-                  key={w}
-                  className="text-xs px-2.5 py-1 rounded-full bg-[var(--bg-subtle)] border border-[var(--border-hairline)] text-[var(--ink-primary)] font-editorial"
-                >
-                  {w}
-                </span>
-              ))}
-              {dailyPlan.todayAllTargets.length === 0 && (
-                <p className="text-xs text-[var(--accent-oxford)]">
-                  太棒了！今日计划的单词已全部打卡完成，可以去阅读一篇港大面试短文巩固语感。
-                </p>
-              )}
-            </div>
-          </div>
+
+            {topTargetPreviews.length > 0 ? (
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {topTargetPreviews.map((item) => (
+                  <button
+                    key={item.word}
+                    type="button"
+                    onClick={() => onNavigate('flashcard', { flashcardMode: 'daily' })}
+                    className="btn-tactile text-left p-2.5 rounded-[6px] bg-[var(--bg-elevated)] border border-[var(--border-hairline)] hover:border-[var(--accent-forest)] cursor-pointer min-w-0"
+                  >
+                    <div className="font-editorial font-medium text-[14px] text-[var(--ink-primary)] truncate">
+                      {item.word}
+                    </div>
+                    <div className="text-[11px] text-[var(--ink-muted)] truncate mt-0.5">
+                      {item.zh}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="rounded-[6px] bg-[var(--accent-forest-soft)]/50 border border-[var(--accent-forest)]/20 p-3.5 text-xs text-[var(--accent-forest)] leading-relaxed">
+                太棒了！今日计划的单词已全部打卡完成，可以去阅读一篇港大面试短文巩固语感。
+              </div>
+            )}
+          </Card>
         </div>
       </section>
 
-      {/* Bottom Visualization Row: Heatmap + FSRS Curve + Milestones */}
+      {/* Bottom Visualization Row: Heatmap + FSRS Curve */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <div className="lg:col-span-5 editorial-card p-5 space-y-3">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-[var(--ink-primary)] flex items-center gap-1.5">
-              <Calendar className="w-4 h-4 text-[var(--accent-oxford)]" />
-              近 12 周打卡热力图
-            </h3>
+        <Card className="lg:col-span-6 p-5 sm:p-6 space-y-4">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <h3 className="font-editorial text-lg font-medium text-[var(--ink-primary)] flex items-center gap-2">
+                <Calendar className="w-4 h-4 text-[var(--accent-forest)]" />
+                近 12 周打卡热力图
+              </h3>
+              <p className="font-mono-label text-[10px] text-[var(--ink-muted)] mt-0.5">
+                12-WEEK CHECK-IN HEATMAP
+              </p>
+            </div>
             <span className="text-xs text-[var(--ink-muted)]">每天一点，复利惊人</span>
           </div>
           <CheckinHeatmapChart checkins={checkins} />
-        </div>
+        </Card>
 
-        <div className="lg:col-span-7 editorial-card p-5 space-y-3">
-          <div className="flex items-center justify-between flex-wrap gap-2">
-            <h3 className="text-sm font-semibold text-[var(--ink-primary)]">
-              FSRS 科学抗遗忘曲线预测
-            </h3>
+        <Card className="lg:col-span-6 p-5 sm:p-6 space-y-4">
+          <div className="flex items-start justify-between flex-wrap gap-2">
+            <div>
+              <h3 className="font-editorial text-lg font-medium text-[var(--ink-primary)]">
+                FSRS 记忆衰退与复习曲线
+              </h3>
+              <p className="font-mono-label text-[10px] text-[var(--ink-muted)] mt-0.5">
+                FSRS FORGETTING CURVE
+              </p>
+            </div>
             <div className="flex items-center gap-3 text-[11px] text-[var(--ink-secondary)]">
-              <span className="inline-flex items-center gap-1">
-                <span className="w-3 h-0.5 bg-[var(--accent-oxford)] inline-block" />
-                按 FSRS 复习留存率
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-3.5 h-[2px] bg-[var(--accent-forest)] inline-block" />
+                FSRS 留存率
               </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="w-3 h-0.5 bg-[var(--accent-amber)] inline-block" />
-                不复习自然遗忘
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-3.5 h-[2px] border-t-2 border-dashed border-[var(--accent-amber)] inline-block" />
+                自然遗忘
               </span>
             </div>
           </div>
           <ForgettingCurveChart series={curveSeries} />
-        </div>
+        </Card>
       </section>
 
       {/* Motivation Milestones */}
-      <section className="editorial-card p-5 space-y-3">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-[var(--ink-primary)] flex items-center gap-1.5">
+      <Card className="p-5 sm:p-6 space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
             <Award className="w-4 h-4 text-[var(--accent-amber)]" />
-            备考里程碑徽章
-          </h3>
-          <span className="text-xs text-[var(--ink-muted)]">
-            已解锁 {badges.filter((b) => b.unlocked).length} / {badges.length}
+            <h3 className="font-editorial text-lg font-medium text-[var(--ink-primary)]">
+              备考里程碑徽章
+            </h3>
+          </div>
+          <span className="font-mono text-xs tabular-nums text-[var(--ink-muted)]">
+            {badges.filter((b) => b.unlocked).length} / {badges.length} UNLOCKED
           </span>
         </div>
+
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {badges.map((b) => (
             <div
               key={b.id}
-              className={`rounded-xl p-3.5 border transition-colors ${
+              className={`rounded-[6px] p-3.5 border transition-colors ${
                 b.unlocked
-                  ? 'bg-[var(--accent-oxford-soft)] border-[var(--accent-oxford)]/35'
-                  : 'bg-[var(--bg-paper)] border-[var(--border-hairline)] opacity-80'
+                  ? 'bg-[var(--accent-forest-soft)] border-[var(--accent-forest)]/40'
+                  : 'bg-[var(--bg-elevated)] border-[var(--border-hairline)] opacity-85'
               }`}
             >
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-[var(--ink-primary)]">{b.title}</span>
-                <span
-                  className={`text-[10px] font-medium tabular-nums px-1.5 py-0.5 rounded ${
-                    b.unlocked
-                      ? 'bg-[var(--accent-oxford)] text-white'
-                      : 'bg-[var(--bg-subtle)] text-[var(--ink-muted)]'
-                  }`}
-                >
-                  {b.unlocked ? '已达成' : b.progress}
-                </span>
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="font-mono text-[10px] text-[var(--ink-muted)]">{b.ord}</span>
+                <Badge variant={b.unlocked ? 'forest-solid' : 'neutral'} mono>
+                  {b.unlocked ? 'DONE' : b.progress}
+                </Badge>
               </div>
-              <p className="text-[11px] text-[var(--ink-secondary)] mt-1">{b.desc}</p>
+              <div className="text-xs sm:text-[13px] font-semibold text-[var(--ink-primary)] mt-2">
+                {b.title}
+              </div>
+              <p className="text-[11px] text-[var(--ink-secondary)] mt-0.5">{b.desc}</p>
             </div>
           ))}
         </div>
-      </section>
+      </Card>
     </div>
   );
 };

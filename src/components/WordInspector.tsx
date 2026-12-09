@@ -17,7 +17,9 @@ import {
   translateWithGoogle,
   type ResolvedDictionaryResult,
 } from '../core/dictionaryService';
+import { previewReviewIntervals } from '../core/srsScheduler';
 import type { ReviewGrade } from '../types/vocab';
+import { Badge, Button, Card, EditorialRule, Input } from './ui';
 
 interface WordInspectorProps {
   word: string | null;
@@ -26,6 +28,7 @@ interface WordInspectorProps {
   passageId?: string;
   onClose?: () => void;
   compact?: boolean;
+  inSheet?: boolean;
 }
 
 export const WordInspector: React.FC<WordInspectorProps> = ({
@@ -34,6 +37,7 @@ export const WordInspector: React.FC<WordInspectorProps> = ({
   contextSentence,
   passageId,
   onClose,
+  inSheet = false,
 }) => {
   const {
     dictCore,
@@ -65,6 +69,7 @@ export const WordInspector: React.FC<WordInspectorProps> = ({
   const normalized = word?.trim().toLowerCase() || '';
   const progress = normalized ? progressMap[normalized] : undefined;
   const ranked = normalized ? rankedWordMap.get(normalized) : undefined;
+  const intervals = previewReviewIntervals(progress?.card);
 
   useEffect(() => {
     setGoogleTrans(null);
@@ -87,15 +92,20 @@ export const WordInspector: React.FC<WordInspectorProps> = ({
 
   if (!normalized) {
     return (
-      <div className="editorial-card p-6 text-center space-y-3">
-        <div className="w-10 h-10 rounded-full bg-[var(--bg-subtle)] mx-auto flex items-center justify-center text-[var(--accent-oxford)]">
+      <Card variant="topped" className="p-6 text-center space-y-3">
+        <div className="w-10 h-10 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] mx-auto flex items-center justify-center text-[var(--accent-forest)]">
           <BookOpen className="w-5 h-5" />
         </div>
-        <h3 className="font-semibold text-sm text-[var(--ink-primary)]">点击段落中任意单词查释义</h3>
+        <div className="font-mono-label text-[10px] text-[var(--ink-muted)]">
+          LEXICON INSPECTOR
+        </div>
+        <h3 className="font-editorial text-lg font-medium text-[var(--ink-primary)]">
+          点击段落中任意单词查释义
+        </h3>
         <p className="text-xs leading-relaxed text-[var(--ink-secondary)]">
           点击高亮词或任意生词，即可查看音标、英/美真人发音、新牛津/双语释义与谷歌翻译，并一键收藏至重点单词本或待背词列表。
         </p>
-      </div>
+      </Card>
     );
   }
 
@@ -137,40 +147,49 @@ export const WordInspector: React.FC<WordInspectorProps> = ({
     setTimeout(() => setNoteSaved(false), 1600);
   };
 
-  return (
-    <div className="editorial-card p-5 space-y-4 animate-fade-in">
-      {/* Header row */}
+  const innerContent = (
+    <div className="space-y-4">
+      {/* Header Row: Headword + Phonetics */}
       <div className="flex items-start justify-between gap-3">
-        <div>
+        <div className="min-w-0">
           <div className="flex items-baseline gap-2 flex-wrap">
-            <h2 className="font-editorial text-2xl font-semibold text-[var(--ink-primary)] tracking-tight">
+            <h2 className="font-editorial text-[30px] leading-tight font-medium text-[var(--ink-primary)] tracking-tight break-words">
               {normalized}
             </h2>
             {showSurfaceHint && (
-              <span className="text-xs px-2 py-0.5 rounded-full bg-[var(--bg-subtle)] text-[var(--ink-secondary)]">
-                文中形式：{rawSurfaceForm}
-              </span>
+              <Badge variant="neutral" className="text-[11px]">
+                文中：{rawSurfaceForm}
+              </Badge>
             )}
           </div>
-          {/* Phonetics & pronunciation */}
+
           <div className="flex items-center flex-wrap gap-2 mt-2">
             <button
               type="button"
               onClick={() => speakWord(normalized, 'uk')}
-              className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] hover:border-[var(--accent-oxford)] text-[var(--ink-primary)] cursor-pointer transition-colors"
+              className="btn-tactile inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-[6px] border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/70 hover:border-[var(--accent-forest)] text-[var(--ink-primary)] cursor-pointer"
             >
-              <Volume2 className="w-3.5 h-3.5 text-[var(--accent-oxford)]" />
+              <Volume2 className="w-3.5 h-3.5 text-[var(--accent-forest)]" />
               <span>英</span>
-              {core?.ukPhone && <span className="text-[var(--ink-secondary)]">/{core.ukPhone}/</span>}
+              {core?.ukPhone && (
+                <span className="font-mono text-[11px] text-[var(--ink-secondary)]">
+                  /{core.ukPhone}/
+                </span>
+              )}
             </button>
+
             <button
               type="button"
               onClick={() => speakWord(normalized, 'us')}
-              className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] hover:border-[var(--accent-oxford)] text-[var(--ink-primary)] cursor-pointer transition-colors"
+              className="btn-tactile inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-[6px] border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/70 hover:border-[var(--accent-amber)] text-[var(--ink-primary)] cursor-pointer"
             >
               <Volume2 className="w-3.5 h-3.5 text-[var(--accent-amber)]" />
               <span>美</span>
-              {core?.usPhone && <span className="text-[var(--ink-secondary)]">/{core.usPhone}/</span>}
+              {core?.usPhone && (
+                <span className="font-mono text-[11px] text-[var(--ink-secondary)]">
+                  /{core.usPhone}/
+                </span>
+              )}
             </button>
           </div>
         </div>
@@ -180,73 +199,70 @@ export const WordInspector: React.FC<WordInspectorProps> = ({
             type="button"
             onClick={onClose}
             aria-label="关闭释义面板"
-            className="p-1.5 rounded-lg hover:bg-[var(--bg-subtle)] text-[var(--ink-muted)] cursor-pointer"
+            className="btn-tactile p-1.5 rounded-[6px] hover:bg-[var(--bg-subtle)] text-[var(--ink-muted)] cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         )}
       </div>
 
-      {/* Syllabus overlap badges */}
+      {/* Syllabus Overlap Badges */}
       {ranked && ranked.matchedBookNames.length > 0 && (
         <div className="flex items-center flex-wrap gap-1.5">
           {ranked.overlapCount >= 2 && (
-            <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-[var(--accent-oxford)] text-white">
-              高优交集 ×{ranked.overlapCount}
-            </span>
+            <Badge variant="forest-solid" mono>
+              OVERLAP ×{ranked.overlapCount}
+            </Badge>
           )}
           {ranked.matchedBookNames.map((bn) => (
-            <span
-              key={bn}
-              className="text-[11px] px-2 py-0.5 rounded bg-[var(--accent-oxford-soft)] text-[var(--accent-oxford)] font-medium"
-            >
+            <Badge key={bn} variant="forest">
               {bn}
-            </span>
+            </Badge>
           ))}
           {core?.oxford === 1 && (
-            <span className="text-[11px] px-2 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--ink-secondary)]">
-              Oxford 3000
-            </span>
+            <Badge variant="neutral" mono>
+              OXFORD 3000
+            </Badge>
           )}
         </div>
       )}
 
-      {/* Quick actions: Star + Extra Queue */}
+      {/* Quick Actions: Star + Extra Queue */}
       <div className="grid grid-cols-2 gap-2">
-        <button
-          type="button"
+        <Button
+          variant={progress?.starred ? 'rose' : 'secondary'}
+          size="sm"
           onClick={() => toggleStarWord(normalized, contextSentence, passageId)}
-          className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-medium border cursor-pointer transition-colors ${
-            progress?.starred
-              ? 'bg-[var(--accent-crimson-bg)] border-[var(--accent-crimson)] text-[var(--accent-crimson)]'
-              : 'bg-[var(--bg-surface)] border-[var(--border-hairline)] text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]'
-          }`}
+          className="w-full"
         >
           <Star className={`w-3.5 h-3.5 ${progress?.starred ? 'fill-current' : ''}`} />
-          {progress?.starred ? '已在重点单词本' : '加入重点单词本'}
-        </button>
+          {progress?.starred ? '已在重点词本' : '加入重点词本'}
+        </Button>
 
-        <button
-          type="button"
+        <Button
+          variant={progress?.inExtraQueue ? 'subtle' : 'secondary'}
+          size="sm"
           onClick={() => toggleExtraQueueWord(normalized, contextSentence)}
-          className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-medium border cursor-pointer transition-colors ${
+          className={
             progress?.inExtraQueue
-              ? 'bg-[var(--accent-amber-bg)] border-[var(--accent-amber)] text-[var(--accent-amber)]'
-              : 'bg-[var(--bg-surface)] border-[var(--border-hairline)] text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]'
-          }`}
+              ? 'w-full border-[var(--accent-amber-border)] bg-[var(--accent-amber-bg)] text-[var(--accent-amber)]'
+              : 'w-full'
+          }
         >
-          {progress?.inExtraQueue ? <Check className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
-          {progress?.inExtraQueue ? '已在待背列表' : '加入待背词列表'}
-        </button>
+          {progress?.inExtraQueue ? (
+            <Check className="w-3.5 h-3.5" />
+          ) : (
+            <Plus className="w-3.5 h-3.5" />
+          )}
+          {progress?.inExtraQueue ? '已在待背列表' : '加入待背列表'}
+        </Button>
       </div>
 
-      {/* Imported New Oxford Dictionary block (priority #1 if imported) */}
+      {/* Imported New Oxford Dictionary Block */}
       {customDict && (
-        <div className="rounded-xl border border-[var(--accent-oxford)]/30 bg-[var(--accent-oxford-soft)]/40 p-3.5 space-y-1.5">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold tracking-wide text-[var(--accent-oxford)] uppercase">
-              {customDict.sourceName}（本地导入）
-            </span>
+        <div className="rounded-[6px] border border-[var(--accent-forest)]/30 bg-[var(--accent-forest-soft)]/50 p-3.5 space-y-1.5">
+          <div className="font-mono-label text-[10px] text-[var(--accent-forest)]">
+            {customDict.sourceName} · LOCAL MDX
           </div>
           {customDict.html ? (
             <div
@@ -261,16 +277,16 @@ export const WordInspector: React.FC<WordInspectorProps> = ({
         </div>
       )}
 
-      {/* Built-in Bilingual Dictionary (ECDICT / Custom Wordbook fallback) */}
-      <div className="space-y-2.5 border-t border-[var(--border-hairline)] pt-3">
-        <div className="flex items-center justify-between">
-          <span className="text-[11px] font-semibold text-[var(--ink-muted)] tracking-wide">
-            {customDict ? '简明双语参考' : '双语权威释义（支持在设置导入新牛津 MDX）'}
-          </span>
+      <EditorialRule />
+
+      {/* Built-in Bilingual Dictionary */}
+      <div className="space-y-2.5">
+        <div className="font-mono-label text-[10px] text-[var(--ink-muted)]">
+          {customDict ? 'ECDICT 简明参考' : 'NEW OXFORD / ECDICT 双语释义'}
         </div>
 
         {core?.zh || entry?.customBookEntry?.zh ? (
-          <p className="text-sm leading-relaxed whitespace-pre-line text-[var(--ink-primary)] font-medium">
+          <p className="text-[14px] leading-relaxed whitespace-pre-line text-[var(--ink-primary)] font-medium">
             {core?.zh || entry?.customBookEntry?.zh}
           </p>
         ) : (
@@ -280,7 +296,7 @@ export const WordInspector: React.FC<WordInspectorProps> = ({
         )}
 
         {core?.en && (
-          <p className="font-editorial text-[13.5px] leading-relaxed whitespace-pre-line text-[var(--ink-secondary)]">
+          <p className="font-editorial text-[14px] leading-relaxed whitespace-pre-line text-[var(--ink-secondary)]">
             {core.en}
           </p>
         )}
@@ -290,7 +306,7 @@ export const WordInspector: React.FC<WordInspectorProps> = ({
             {forms.slice(0, 5).map((f) => (
               <span
                 key={`${f.label}-${f.form}`}
-                className="text-[11px] px-2 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--ink-secondary)]"
+                className="text-[11px] px-2 py-0.5 rounded-[4px] bg-[var(--bg-subtle)] text-[var(--ink-secondary)]"
               >
                 {f.label}：{f.form}
               </span>
@@ -299,39 +315,33 @@ export const WordInspector: React.FC<WordInspectorProps> = ({
         )}
       </div>
 
-      {/* Google Translate integration */}
-      <div className="border-t border-[var(--border-hairline)] pt-3 space-y-2">
+      <EditorialRule />
+
+      {/* Google Translate Integration */}
+      <div className="space-y-2">
         <div className="flex items-center gap-2 flex-wrap">
-          <button
-            type="button"
-            onClick={handleGoogleWord}
-            className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-lg bg-[var(--bg-subtle)] hover:bg-[var(--border-hairline)] text-[var(--ink-primary)] cursor-pointer transition-colors"
-          >
+          <Button variant="subtle" size="xs" onClick={handleGoogleWord}>
             <Globe className="w-3.5 h-3.5 text-[var(--accent-slate)]" />
             谷歌查词
-          </button>
+          </Button>
           {contextSentence && (
-            <button
-              type="button"
-              onClick={handleGoogleSentence}
-              className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-lg bg-[var(--bg-subtle)] hover:bg-[var(--border-hairline)] text-[var(--ink-primary)] cursor-pointer transition-colors"
-            >
-              <Globe className="w-3.5 h-3.5 text-[var(--accent-oxford)]" />
-              谷歌翻译所在原句
-            </button>
+            <Button variant="subtle" size="xs" onClick={handleGoogleSentence}>
+              <Globe className="w-3.5 h-3.5 text-[var(--accent-forest)]" />
+              翻译所在原句
+            </Button>
           )}
           <a
             href={`https://translate.google.com/?sl=en&tl=zh-CN&text=${encodeURIComponent(normalized)}&op=translate`}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 text-xs text-[var(--ink-muted)] hover:text-[var(--accent-oxford)] ml-auto"
+            className="inline-flex items-center gap-1 text-xs text-[var(--ink-muted)] hover:text-[var(--accent-forest)] ml-auto"
           >
             外链 <ExternalLink className="w-3 h-3" />
           </a>
         </div>
 
         {googleTrans && (
-          <div className="text-xs rounded-lg bg-[var(--bg-subtle)] p-2.5 text-[var(--ink-primary)]">
+          <div className="text-xs rounded-[6px] bg-[var(--bg-subtle)] p-2.5 text-[var(--ink-primary)] border border-[var(--border-hairline)]">
             {googleTrans.loading ? (
               <span className="text-[var(--ink-muted)]">正在请求谷歌翻译…</span>
             ) : googleTrans.text ? (
@@ -353,7 +363,7 @@ export const WordInspector: React.FC<WordInspectorProps> = ({
         )}
 
         {sentenceTrans && (
-          <div className="text-xs rounded-lg bg-[var(--bg-subtle)] p-2.5 space-y-1">
+          <div className="text-xs rounded-[6px] bg-[var(--bg-subtle)] p-2.5 space-y-1 border border-[var(--border-hairline)]">
             {sentenceTrans.loading ? (
               <span className="text-[var(--ink-muted)]">正在翻译所在原句…</span>
             ) : sentenceTrans.text ? (
@@ -375,58 +385,95 @@ export const WordInspector: React.FC<WordInspectorProps> = ({
         )}
       </div>
 
-      {/* Inline FSRS Memory Feedback */}
-      <div className="border-t border-[var(--border-hairline)] pt-3 space-y-2">
-        <div className="flex items-center justify-between text-xs text-[var(--ink-muted)]">
-          <span>在语境中直接打卡记忆（同步 FSRS 遗忘曲线）</span>
+      <EditorialRule />
+
+      {/* Inline FSRS Memory Rating with Next-Review Intervals */}
+      <div className="space-y-2">
+        <div className="flex items-center justify-between text-[11px] text-[var(--ink-muted)]">
+          <span className="font-mono-label text-[10px]">FSRS MEMORY RATING</span>
           {progress?.reviewCount ? (
-            <span className="tabular-nums">已学 {progress.reviewCount} 次</span>
-          ) : null}
+            <span className="font-mono tabular-nums">已学 {progress.reviewCount} 次</span>
+          ) : (
+            <span>在语境中直接打卡</span>
+          )}
         </div>
         <div className="grid grid-cols-4 gap-1.5">
           {(
             [
-              { grade: 'again', label: '不认识', cls: 'hover:border-[var(--accent-crimson)] hover:text-[var(--accent-crimson)]' },
-              { grade: 'hard', label: '模糊', cls: 'hover:border-[var(--accent-amber)] hover:text-[var(--accent-amber)]' },
-              { grade: 'good', label: '认识', cls: 'hover:border-[var(--accent-oxford)] hover:text-[var(--accent-oxford)]' },
-              { grade: 'easy', label: '熟词', cls: 'hover:border-[var(--accent-slate)] hover:text-[var(--accent-slate)]' },
+              {
+                grade: 'again',
+                label: '不认识',
+                color: 'var(--accent-rose-ink)',
+                hoverCls: 'hover:border-[var(--accent-rose-ink)]',
+              },
+              {
+                grade: 'hard',
+                label: '模糊',
+                color: 'var(--accent-amber)',
+                hoverCls: 'hover:border-[var(--accent-amber)]',
+              },
+              {
+                grade: 'good',
+                label: '认识',
+                color: 'var(--accent-forest)',
+                hoverCls: 'hover:border-[var(--accent-forest)]',
+              },
+              {
+                grade: 'easy',
+                label: '熟词',
+                color: 'var(--accent-slate)',
+                hoverCls: 'hover:border-[var(--accent-slate)]',
+              },
             ] as const
           ).map((btn) => (
             <button
               key={btn.grade}
               type="button"
               onClick={() => handleQuickGrade(btn.grade)}
-              className={`py-1.5 rounded-lg text-xs font-medium border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-primary)] cursor-pointer transition-colors ${btn.cls}`}
+              className={`btn-tactile flex flex-col items-center py-2 px-1.5 rounded-[6px] border border-[var(--border-hairline)] bg-[var(--bg-elevated)] cursor-pointer ${btn.hoverCls}`}
             >
-              {btn.label}
+              <span className="text-xs font-semibold" style={{ color: btn.color }}>
+                {btn.label}
+              </span>
+              <span className="font-mono text-[10px] text-[var(--ink-muted)] mt-0.5 tabular-nums">
+                {intervals[btn.grade]}
+              </span>
             </button>
           ))}
         </div>
       </div>
 
+      <EditorialRule />
+
       {/* Personal Note */}
-      <div className="border-t border-[var(--border-hairline)] pt-3 space-y-1.5">
-        <label className="text-[11px] font-medium text-[var(--ink-muted)] block">
-          个人助记笔记（自动随跨端同步）
+      <div className="space-y-1.5">
+        <label className="font-mono-label text-[10px] text-[var(--ink-muted)] block">
+          PERSONAL NOTE · 自动同步
         </label>
         <div className="flex gap-2">
-          <input
+          <Input
             type="text"
             value={noteDraft}
             onChange={(e) => setNoteDraft(e.target.value)}
             onBlur={handleSaveNote}
             placeholder="记下港大面试例句、词根联想或搭配…"
-            className="flex-1 text-xs px-3 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-paper)] text-[var(--ink-primary)] focus:outline-none focus:border-[var(--accent-oxford)]"
+            className="flex-1"
           />
-          <button
-            type="button"
-            onClick={handleSaveNote}
-            className="text-xs px-3 py-1.5 rounded-lg bg-[var(--bg-subtle)] hover:bg-[var(--border-hairline)] text-[var(--ink-primary)] cursor-pointer"
-          >
+          <Button variant="subtle" size="sm" onClick={handleSaveNote}>
             {noteSaved ? '已存' : '保存'}
-          </button>
+          </Button>
         </div>
       </div>
     </div>
+  );
+
+  if (inSheet) {
+    return <div className="pb-2">{innerContent}</div>;
+  }
+
+  return (
+    <Card variant="topped" className="p-5 animate-fade-in">
+      {innerContent}
+    </Card>
   );
 };

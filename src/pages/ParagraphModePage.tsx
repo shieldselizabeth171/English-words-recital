@@ -11,6 +11,17 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { WordInspector } from '../components/WordInspector';
+import {
+  Badge,
+  BottomSheet,
+  Button,
+  Card,
+  EditorialRule,
+  Input,
+  SegmentedTabs,
+  Select,
+  Textarea,
+} from '../components/ui';
 import { useVocab } from '../context/VocabContext';
 import { generateContextPassage } from '../core/aiPassageGenerator';
 import {
@@ -75,8 +86,13 @@ export const ParagraphModePage: React.FC = () => {
   const [aiGenerating, setAiGenerating] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
 
+  const activePassageIndex = useMemo(() => {
+    const idx = allPassages.findIndex((p) => p.id === selectedPassageId);
+    return idx >= 0 ? idx : 0;
+  }, [allPassages, selectedPassageId]);
+
   const activePassage: PassageItem | undefined =
-    allPassages.find((p) => p.id === selectedPassageId) || allPassages[0];
+    allPassages[activePassageIndex] || allPassages[0];
 
   const todayTargetSet = useMemo(
     () => new Set(dailyPlan.todayAllTargets),
@@ -191,7 +207,6 @@ export const ParagraphModePage: React.FC = () => {
 
   const handleCompletePassageCheckin = async () => {
     if (!activePassage) return;
-    // Mark matched target words that aren't starred/again as reviewed 'good' if desired, or simply log passage completion
     await recordPassageCompleted(activePassage.id, activePassage.readingMinutes || 2);
   };
 
@@ -208,63 +223,70 @@ export const ParagraphModePage: React.FC = () => {
 
   return (
     <div className="space-y-5 animate-fade-in">
-      {/* Top Toolbar: Passage Selector + Paste + AI Generate */}
-      <div className="editorial-card p-4 space-y-3">
+      {/* Slim Editorial Issue Strip + Import / AI Generator */}
+      <Card className="p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-xs font-semibold text-[var(--accent-oxford)] uppercase tracking-wider">
-              段落语境工作台
+            <span className="font-mono-label text-[10.5px] text-[var(--accent-forest)]">
+              READING STUDIO · {allPassages.length} ISSUES
             </span>
-            <span className="text-xs text-[var(--ink-muted)]">
-              · 共 {allPassages.length} 篇（点击文中任意词即查释义与发音）
+            <span className="text-xs text-[var(--ink-muted)] hidden sm:inline">
+              · 点击文中任意词即查释义与发音
             </span>
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
-            <button
-              type="button"
+            <Button
+              variant="secondary"
+              size="xs"
               onClick={() => {
                 setShowPastePanel((v) => !v);
                 setShowAiPanel(false);
               }}
-              className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] hover:border-[var(--accent-oxford)] text-[var(--ink-primary)] cursor-pointer transition-colors"
             >
-              <ClipboardPaste className="w-3.5 h-3.5 text-[var(--accent-oxford)]" />
-              粘贴英文段落
-            </button>
-            <button
-              type="button"
+              <ClipboardPaste className="w-3.5 h-3.5 text-[var(--accent-forest)]" />
+              粘贴段落
+            </Button>
+            <Button
+              variant="primary"
+              size="xs"
               onClick={() => {
                 setShowAiPanel((v) => !v);
                 setShowPastePanel(false);
               }}
-              className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-[var(--accent-oxford)] text-white hover:opacity-95 cursor-pointer transition-opacity"
             >
-              <Sparkles className="w-3.5 h-3.5" />
-              AI 串词生成短文
-            </button>
+              <Sparkles className="w-3.5 h-3.5 text-[var(--band-accent)]" />
+              AI 串词生成
+            </Button>
           </div>
         </div>
 
-        {/* Horizontal scrollable passage pills */}
-        <div className="flex gap-2 overflow-x-auto pb-1">
-          {allPassages.map((p) => {
+        {/* Scrollbar-free Numbered Editorial Issue Chips */}
+        <div className="flex items-center gap-2 overflow-x-auto scrollbar-none pb-0.5">
+          {allPassages.map((p, idx) => {
             const active = p.id === activePassage?.id;
+            const num = String(idx + 1).padStart(2, '0');
             return (
               <button
                 key={p.id}
                 type="button"
                 onClick={() => handleSelectPassage(p.id)}
-                className={`shrink-0 text-left px-3 py-2 rounded-xl border text-xs transition-all cursor-pointer max-w-[230px] ${
+                className={`btn-tactile relative shrink-0 text-left px-3 py-2 rounded-[6px] border text-xs cursor-pointer max-w-[240px] ${
                   active
-                    ? 'bg-[var(--accent-oxford-soft)] border-[var(--accent-oxford)] text-[var(--ink-primary)]'
-                    : 'bg-[var(--bg-paper)] border-[var(--border-hairline)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)]'
+                    ? 'bg-[var(--accent-forest-soft)] border-[var(--accent-forest)] text-[var(--ink-primary)]'
+                    : 'bg-[var(--bg-elevated)] border-[var(--border-hairline)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)]'
                 }`}
               >
                 <div className="flex items-center gap-1.5 text-[10px] text-[var(--ink-muted)]">
-                  <span>{p.source === 'ai' ? 'AI 定制' : p.source === 'pasted' ? '自选粘贴' : p.topic}</span>
+                  <span className="font-mono font-semibold text-[var(--accent-forest)]">{num}</span>
+                  <span>·</span>
+                  <span className="truncate">
+                    {p.source === 'ai' ? 'AI 定制' : p.source === 'pasted' ? '自选粘贴' : p.topic}
+                  </span>
                 </div>
-                <div className="font-medium truncate mt-0.5 text-[var(--ink-primary)]">{p.title}</div>
+                <div className="font-editorial font-medium text-[13px] truncate mt-0.5 text-[var(--ink-primary)]">
+                  {p.title}
+                </div>
               </button>
             );
           })}
@@ -272,67 +294,58 @@ export const ParagraphModePage: React.FC = () => {
 
         {/* Paste custom article form */}
         {showPastePanel && (
-          <div className="rounded-xl bg-[var(--bg-paper)] border border-[var(--border-strong)] p-4 space-y-3 animate-fade-in">
+          <div className="rounded-[6px] bg-[var(--bg-paper)] border border-[var(--border-strong)] p-4 space-y-3 animate-fade-in">
             <div className="text-xs font-semibold text-[var(--ink-primary)]">
               粘贴外刊 / 港大面试材料 / 英语真题段落（自动识别词形并高亮你词书里的单词）
             </div>
-            <input
+            <Input
               type="text"
               value={pasteTitle}
               onChange={(e) => setPasteTitle(e.target.value)}
               placeholder="标题（可选，如 The Economist · AI & Work）"
-              className="w-full text-xs px-3 py-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-primary)] focus:outline-none focus:border-[var(--accent-oxford)]"
             />
-            <textarea
+            <Textarea
               rows={5}
               value={pasteContent}
               onChange={(e) => setPasteContent(e.target.value)}
               placeholder="在此粘贴英文文章或段落..."
-              className="w-full text-sm font-editorial px-3 py-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-primary)] focus:outline-none focus:border-[var(--accent-oxford)]"
+              className="font-editorial text-sm"
             />
             <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setShowPastePanel(false)}
-                className="text-xs px-3 py-1.5 rounded-lg border border-[var(--border-hairline)] text-[var(--ink-secondary)] cursor-pointer"
-              >
+              <Button variant="ghost" size="xs" onClick={() => setShowPastePanel(false)}>
                 取消
-              </button>
-              <button
-                type="button"
-                onClick={handleSavePasted}
-                className="text-xs px-4 py-1.5 rounded-lg bg-[var(--accent-oxford)] text-white cursor-pointer"
-              >
+              </Button>
+              <Button variant="primary" size="xs" onClick={handleSavePasted}>
                 导入并开始精读
-              </button>
+              </Button>
             </div>
           </div>
         )}
 
         {/* AI passage generator form */}
         {showAiPanel && (
-          <div className="rounded-xl bg-[var(--bg-paper)] border border-[var(--border-strong)] p-4 space-y-3 animate-fade-in">
+          <div className="rounded-[6px] bg-[var(--bg-paper)] border border-[var(--border-strong)] p-4 space-y-3 animate-fade-in">
             <div className="flex items-center justify-between flex-wrap gap-2">
               <span className="text-xs font-semibold text-[var(--ink-primary)]">
                 将你的待背词一键编织成港大面试风格英文短文（使用你自己的 API Key）
               </span>
               {!settings.llmApiKey && (
                 <span className="text-[11px] text-[var(--accent-amber)]">
-                  尚未配置 API Key，请先在「设置」中填写（兼容 OpenAI / DeepSeek / Gemini）
+                  尚未配置 API Key，请先在「设置」中填写（兼容 Gemini / DeepSeek / OpenAI）
                 </span>
               )}
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
-                <label className="text-[11px] text-[var(--ink-muted)]">选词来源</label>
+                <label className="text-[11px] text-[var(--ink-muted)] block">选词来源</label>
                 <div className="flex gap-2">
                   <button
                     type="button"
                     onClick={() => setAiSource('today')}
-                    className={`flex-1 text-xs py-1.5 rounded-lg border cursor-pointer ${
+                    className={`btn-tactile flex-1 text-xs py-1.5 rounded-[6px] border cursor-pointer ${
                       aiSource === 'today'
-                        ? 'bg-[var(--accent-oxford-soft)] border-[var(--accent-oxford)] text-[var(--accent-oxford)] font-medium'
-                        : 'border-[var(--border-hairline)] text-[var(--ink-secondary)]'
+                        ? 'bg-[var(--accent-forest-soft)] border-[var(--accent-forest)] text-[var(--accent-forest)] font-medium'
+                        : 'border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)]'
                     }`}
                   >
                     今日待背词（取前 12 词）
@@ -340,10 +353,10 @@ export const ParagraphModePage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setAiSource('starred')}
-                    className={`flex-1 text-xs py-1.5 rounded-lg border cursor-pointer ${
+                    className={`btn-tactile flex-1 text-xs py-1.5 rounded-[6px] border cursor-pointer ${
                       aiSource === 'starred'
-                        ? 'bg-[var(--accent-crimson-bg)] border-[var(--accent-crimson)] text-[var(--accent-crimson)] font-medium'
-                        : 'border-[var(--border-hairline)] text-[var(--ink-secondary)]'
+                        ? 'bg-[var(--accent-rose-bg)] border-[var(--accent-rose)] text-[var(--accent-rose-ink)] font-medium'
+                        : 'border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)]'
                     }`}
                   >
                     重点单词本（{starredQueue.length} 词）
@@ -352,154 +365,139 @@ export const ParagraphModePage: React.FC = () => {
               </div>
 
               <div className="space-y-1">
-                <label className="text-[11px] text-[var(--ink-muted)]">短文话题方向</label>
-                <select
-                  value={aiTopic}
-                  onChange={(e) => setAiTopic(e.target.value)}
-                  className="w-full text-xs px-3 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-primary)]"
-                >
+                <label className="text-[11px] text-[var(--ink-muted)] block">短文话题方向</label>
+                <Select value={aiTopic} onChange={(e) => setAiTopic(e.target.value)}>
                   {AI_TOPICS.map((t) => (
                     <option key={t} value={t}>
                       {t}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
             </div>
-            {aiError && <p className="text-xs text-[var(--accent-crimson)]">{aiError}</p>}
+            {aiError && <p className="text-xs text-[var(--accent-rose-ink)]">{aiError}</p>}
             <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setShowAiPanel(false)}
-                className="text-xs px-3 py-1.5 rounded-lg border border-[var(--border-hairline)] text-[var(--ink-secondary)] cursor-pointer"
-              >
+              <Button variant="ghost" size="xs" onClick={() => setShowAiPanel(false)}>
                 收起
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
+                variant="primary"
+                size="xs"
                 disabled={aiGenerating}
                 onClick={handleGenerateAiPassage}
-                className="text-xs px-4 py-1.5 rounded-lg bg-[var(--accent-oxford)] text-white disabled:opacity-50 cursor-pointer"
               >
                 {aiGenerating ? '正在编织专属短文…' : '立即生成短文'}
-              </button>
+              </Button>
             </div>
           </div>
         )}
-      </div>
+      </Card>
 
-      {/* Main Split Workspace: Left Reading Article (7-8 cols) + Right Persistent Dictionary Panel (4-5 cols on iPad/Desktop) */}
+      {/* Main Split Workspace: Left Reading Spread + Right Persistent Dictionary Panel */}
       {activePassage && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* Article Column */}
-          <article className="lg:col-span-7 xl:col-span-8 editorial-card p-5 sm:p-8 space-y-6">
-            {/* Article Header */}
-            <header className="space-y-3 border-b border-[var(--border-hairline)] pb-5">
+          <Card variant="topped" className="lg:col-span-7 xl:col-span-8 p-5 sm:p-8 space-y-5">
+            {/* Article Masthead */}
+            <header className="space-y-4">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[var(--accent-oxford-soft)] text-[var(--accent-oxford)]">
-                    {activePassage.topic}
-                  </span>
-                  <span className="text-[11px] px-2 py-0.5 rounded-full bg-[var(--bg-subtle)] text-[var(--ink-secondary)]">
-                    {activePassage.difficulty}
-                  </span>
-                  <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
-                    命中考纲词 {tokenized.matchedBookWords.length} 个 · 今日目标词 {tokenized.matchedTodayWords.length} 个
+                  <Badge variant="forest" mono>
+                    ISSUE {String(activePassageIndex + 1).padStart(2, '0')}
+                  </Badge>
+                  <Badge variant="neutral">{activePassage.topic}</Badge>
+                  <span className="font-mono text-[11px] text-[var(--ink-muted)] tabular-nums">
+                    {tokenized.matchedBookWords.length} SYLLABUS · {tokenized.matchedTodayWords.length} TARGETS
                   </span>
                 </div>
 
-                {activePassage.source !== 'curated' && (
-                  <button
-                    type="button"
-                    onClick={() => removeCustomPassage(activePassage.id)}
-                    className="inline-flex items-center gap-1 text-xs text-[var(--ink-muted)] hover:text-[var(--accent-crimson)] cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" /> 删除
-                  </button>
-                )}
+                <div className="flex items-center gap-2.5">
+                  <span className="font-mono-label text-[10px] text-[var(--ink-muted)] hidden sm:inline">
+                    READING TIME: {activePassage.readingMinutes || 3} MIN
+                  </span>
+                  {activePassage.source !== 'curated' && (
+                    <button
+                      type="button"
+                      onClick={() => removeCustomPassage(activePassage.id)}
+                      className="btn-tactile inline-flex items-center gap-1 text-xs text-[var(--ink-muted)] hover:text-[var(--accent-rose-ink)] cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> 删除
+                    </button>
+                  )}
+                </div>
               </div>
 
-              <h1 className="font-editorial text-2xl sm:text-3xl font-semibold text-[var(--ink-primary)] leading-snug">
+              <h1 className="font-editorial text-2xl sm:text-[34px] font-medium text-[var(--ink-primary)] leading-[1.2] tracking-tight">
                 {activePassage.title}
               </h1>
 
-              {/* Reading Controls: Highlight Mode + Audio Read-Aloud + Google Translate Full Passage */}
-              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 pt-1">
-                <div className="inline-flex items-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-paper)] p-0.5 text-xs overflow-x-auto max-w-full">
-                  {(
-                    [
-                      { id: 'today', label: '高亮今日/重点' },
-                      { id: 'all-books', label: '全部考纲词' },
-                      { id: 'clean', label: '纯净阅读' },
-                    ] as const
-                  ).map((mode) => (
-                    <button
-                      key={mode.id}
-                      type="button"
-                      onClick={() => updateSettings({ highlightMode: mode.id })}
-                      className={`px-2.5 py-1 rounded-md cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
-                        settings.highlightMode === mode.id
-                          ? 'bg-[var(--bg-surface)] text-[var(--accent-oxford)] font-medium shadow-xs'
-                          : 'text-[var(--ink-secondary)]'
-                      }`}
-                    >
-                      {mode.label}
-                    </button>
-                  ))}
-                </div>
+              {/* Reading Controls */}
+              <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
+                <SegmentedTabs
+                  variant="forest"
+                  value={settings.highlightMode}
+                  onChange={(mode) => updateSettings({ highlightMode: mode })}
+                  items={[
+                    { id: 'today', label: '高亮今日/重点' },
+                    { id: 'all-books', label: '全部考纲词' },
+                    { id: 'clean', label: '纯净阅读' },
+                  ]}
+                />
 
-                <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
-                  <button
-                    type="button"
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    variant={isReadingAloud ? 'primary' : 'subtle'}
+                    size="xs"
                     onClick={handleToggleReadAloud}
-                    className={`inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
-                      isReadingAloud
-                        ? 'bg-[var(--accent-oxford)] border-[var(--accent-oxford)] text-white'
-                        : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--ink-primary)] hover:border-[var(--accent-oxford)]'
-                    }`}
                   >
-                    {isReadingAloud ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+                    {isReadingAloud ? (
+                      <VolumeX className="w-3.5 h-3.5" />
+                    ) : (
+                      <Volume2 className="w-3.5 h-3.5 text-[var(--accent-forest)]" />
+                    )}
                     {isReadingAloud ? '停止朗读' : '朗读全段'}
-                  </button>
+                  </Button>
 
                   <select
                     aria-label="朗读语速"
                     value={readSpeed}
                     onChange={(e) => setReadSpeed(Number(e.target.value))}
-                    className="text-xs px-2 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-paper)] text-[var(--ink-secondary)] shrink-0"
+                    className="text-xs px-2.5 py-1.5 rounded-[6px] border border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)] shrink-0 cursor-pointer focus:outline-none focus:border-[var(--accent-forest)]"
                   >
                     <option value={0.8}>0.8x 慢速</option>
                     <option value={0.95}>1.0x 标准</option>
                     <option value={1.15}>1.15x 面试</option>
                   </select>
 
-                  <button
-                    type="button"
+                  <Button
+                    variant="secondary"
+                    size="xs"
                     onClick={handleTranslatePassage}
                     disabled={translatingFull}
-                    className="inline-flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-paper)] hover:border-[var(--accent-slate)] text-[var(--ink-primary)] cursor-pointer whitespace-nowrap shrink-0"
                   >
                     <Globe className="w-3.5 h-3.5 text-[var(--accent-slate)]" />
                     {translatingFull ? '翻译中…' : fullTranslation ? '隐藏译文' : '全段翻译'}
-                  </button>
+                  </Button>
                 </div>
               </div>
             </header>
+
+            <EditorialRule />
 
             {/* Color Legend */}
             {settings.highlightMode !== 'clean' && (
               <div className="flex items-center gap-4 flex-wrap text-[11px] text-[var(--ink-muted)]">
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="w-3 h-3 rounded-xs bg-[var(--accent-amber-bg)] border-b-2 border-[var(--accent-amber)]" />
+                  <span className="w-3 h-3 rounded-[2px] bg-[var(--accent-amber-bg)] border-b-2 border-[var(--accent-amber)]" />
                   今日待背/复习词
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="w-3 h-3 rounded-xs bg-[var(--accent-crimson-bg)] border-b-2 border-[var(--accent-crimson)]" />
+                  <span className="w-3 h-3 rounded-[2px] bg-[var(--accent-rose-bg)] border-b-2 border-[var(--accent-rose)]" />
                   重点单词本
                 </span>
                 {settings.highlightMode === 'all-books' && (
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="w-3 h-3 border-b-2 border-dotted border-[var(--accent-oxford)]" />
+                    <span className="w-3 h-3 border-b border-[var(--accent-forest)]/45" />
                     已选词书考纲词
                   </span>
                 )}
@@ -507,7 +505,7 @@ export const ParagraphModePage: React.FC = () => {
             )}
 
             {/* Editorial English Body Text */}
-            <div className="font-editorial text-[18.5px] sm:text-[19.5px] leading-[1.9] text-[var(--ink-primary)] space-y-5 max-w-[68ch]">
+            <div className="font-editorial text-[18.5px] sm:text-[19.5px] leading-[1.9] text-[var(--ink-primary)] space-y-5 max-w-[66ch]">
               {tokenized.paragraphs.map((tokens, pIdx) => (
                 <p key={pIdx} className="m-0">
                   {tokens.map((tok, tIdx) => {
@@ -551,9 +549,9 @@ export const ParagraphModePage: React.FC = () => {
 
             {/* Optional Full Google Translation */}
             {fullTranslation && (
-              <div className="rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-hairline)] p-4 space-y-1.5 animate-fade-in">
-                <div className="text-[11px] font-semibold text-[var(--accent-slate)] flex items-center gap-1.5">
-                  <Globe className="w-3.5 h-3.5" /> Google Translate 参考译文
+              <div className="rounded-[6px] bg-[var(--bg-subtle)]/75 border border-[var(--border-hairline)] p-4 space-y-1.5 animate-fade-in">
+                <div className="font-mono-label text-[10px] text-[var(--accent-slate)] flex items-center gap-1.5">
+                  <Globe className="w-3.5 h-3.5" /> GOOGLE TRANSLATE REFERENCE
                 </div>
                 <p className="text-sm leading-relaxed whitespace-pre-line text-[var(--ink-secondary)]">
                   {fullTranslation}
@@ -561,10 +559,10 @@ export const ParagraphModePage: React.FC = () => {
               </div>
             )}
 
-            {/* HKU Interview Discussion Prompt */}
+            {/* HKU Interview Discussion Prompt (Pull-Quote Style) */}
             {activePassage.prompt && (
-              <div className="rounded-xl bg-[var(--accent-oxford-soft)]/55 border border-[var(--accent-oxford)]/25 p-4 space-y-1.5">
-                <div className="text-xs font-semibold text-[var(--accent-oxford)] flex items-center gap-1.5">
+              <div className="rounded-r-[6px] bg-[var(--accent-forest-soft)]/50 border-l-2 border-[var(--accent-forest)] px-4 py-3.5 space-y-1.5">
+                <div className="text-xs font-semibold text-[var(--accent-forest)] flex items-center gap-1.5">
                   <MessageSquareQuote className="w-4 h-4" />
                   港大面试延展思考（试着用本段 2–3 个新词口头作答）
                 </div>
@@ -574,35 +572,29 @@ export const ParagraphModePage: React.FC = () => {
               </div>
             )}
 
+            <EditorialRule />
+
             {/* End-of-passage Vocabulary Check-in Footer */}
-            <footer className="border-t border-[var(--border-hairline)] pt-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <footer className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <div className="text-xs text-[var(--ink-secondary)] flex items-center gap-1.5">
-                <Eye className="w-4 h-4 text-[var(--accent-oxford)]" />
+                <Eye className="w-4 h-4 text-[var(--accent-forest)] shrink-0" />
                 <span>
                   读完本段后可一键打卡，或将本段命中的 {tokenized.matchedTodayWords.length} 个今日目标词批量验收
                 </span>
               </div>
               <div className="flex items-center gap-2 flex-wrap">
                 {tokenized.matchedTodayWords.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={handleQuickPassWords}
-                    className="inline-flex items-center gap-1.5 text-xs font-medium px-3.5 py-2 rounded-lg bg-[var(--accent-oxford)] text-white hover:opacity-95 cursor-pointer"
-                  >
+                  <Button variant="primary" size="sm" onClick={handleQuickPassWords}>
                     <CheckCircle2 className="w-4 h-4" />
                     验收本段 {tokenized.matchedTodayWords.length} 个目标词并打卡
-                  </button>
+                  </Button>
                 )}
-                <button
-                  type="button"
-                  onClick={handleCompletePassageCheckin}
-                  className="inline-flex items-center gap-1.5 text-xs font-medium px-3.5 py-2 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--ink-primary)] hover:border-[var(--accent-oxford)] cursor-pointer"
-                >
+                <Button variant="secondary" size="sm" onClick={handleCompletePassageCheckin}>
                   仅记录本篇精读打卡
-                </button>
+                </Button>
               </div>
             </footer>
-          </article>
+          </Card>
 
           {/* Desktop / iPad Sticky Dictionary Inspector */}
           <aside className="hidden lg:block lg:col-span-5 xl:col-span-4 sticky top-20">
@@ -617,19 +609,21 @@ export const ParagraphModePage: React.FC = () => {
       )}
 
       {/* Mobile Bottom Drawer when a word is tapped on small screens */}
-      {selectedWordInfo && activePassage && (
-        <div className="lg:hidden fixed inset-0 z-50 flex items-end bg-black/35 backdrop-blur-[1px]">
-          <div className="w-full max-h-[82vh] overflow-y-auto rounded-t-2xl bg-[var(--bg-paper)] p-3 pb-safe animate-fade-in">
-            <WordInspector
-              word={selectedWordInfo.lemma}
-              rawSurfaceForm={selectedWordInfo.raw}
-              contextSentence={selectedWordInfo.sentence}
-              passageId={activePassage.id}
-              onClose={() => setSelectedWordInfo(null)}
-            />
-          </div>
-        </div>
-      )}
+      <BottomSheet
+        open={Boolean(selectedWordInfo && activePassage)}
+        onClose={() => setSelectedWordInfo(null)}
+      >
+        {selectedWordInfo && activePassage && (
+          <WordInspector
+            inSheet
+            word={selectedWordInfo.lemma}
+            rawSurfaceForm={selectedWordInfo.raw}
+            contextSentence={selectedWordInfo.sentence}
+            passageId={activePassage.id}
+            onClose={() => setSelectedWordInfo(null)}
+          />
+        )}
+      </BottomSheet>
     </div>
   );
 };

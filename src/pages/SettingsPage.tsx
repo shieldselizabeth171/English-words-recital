@@ -10,6 +10,14 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
+import {
+  Badge,
+  Button,
+  Card,
+  EditorialRule,
+  Input,
+  SegmentedTabs,
+} from '../components/ui';
 import { useVocab } from '../context/VocabContext';
 import { callLlmText, fetchAvailableModels } from '../core/aiPassageGenerator';
 import { parseLocalDictionaryFile } from '../core/mdxImporter';
@@ -169,36 +177,46 @@ export const SettingsPage: React.FC = () => {
 
   return (
     <div className="max-w-3xl mx-auto space-y-6 animate-fade-in">
-      <div className="space-y-1">
-        <h1 className="font-editorial text-2xl font-semibold text-[var(--ink-primary)]">
+      <Card variant="topped" className="p-5 sm:p-6 space-y-1.5">
+        <div className="font-mono-label text-[10.5px] text-[var(--accent-forest)]">
+          PREFERENCES &amp; SYNCHRONIZATION
+        </div>
+        <h1 className="font-editorial text-2xl sm:text-[28px] font-medium text-[var(--ink-primary)] tracking-tight">
           学习计划、新牛津词典与跨端同步设置
         </h1>
-        <p className="text-xs text-[var(--ink-secondary)]">
+        <p className="text-xs text-[var(--ink-secondary)] leading-relaxed">
           所有学习记录与本地导入的词典均保存在你的设备中，支持通过 GitHub 私有 Gist 在手机与 iPad 间双向同步。
         </p>
-      </div>
+      </Card>
 
-      {/* 1. Study Plan & HKU Target */}
-      <section className="editorial-card p-5 space-y-4">
-        <h2 className="text-sm font-semibold text-[var(--ink-primary)] flex items-center gap-2">
-          <Target className="w-4 h-4 text-[var(--accent-oxford)]" />
-          每日背诵计划与港大目标
-        </h2>
+      {/* 01. Study Plan & HKU Target */}
+      <Card className="p-5 sm:p-6 space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="font-editorial text-lg font-medium text-[var(--ink-primary)] flex items-center gap-2">
+            <Target className="w-4 h-4 text-[var(--accent-forest)]" />
+            每日背诵计划与港大目标
+          </h2>
+          <Badge variant="neutral" mono>
+            01
+          </Badge>
+        </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="space-y-1.5">
             <label className="text-xs text-[var(--ink-secondary)] block">
               每日新学单词个数（当前：{settings.dailyNewLimit} 词）
             </label>
-            <input
+            <Input
               type="number"
               min={5}
               max={150}
               value={settings.dailyNewLimit}
               onChange={(e) =>
-                updateSettings({ dailyNewLimit: Math.max(1, Math.min(200, Number(e.target.value) || 20)) })
+                updateSettings({
+                  dailyNewLimit: Math.max(1, Math.min(200, Number(e.target.value) || 20)),
+                })
               }
-              className="w-full text-sm px-3 py-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-paper)] text-[var(--ink-primary)]"
+              className="text-sm"
             />
           </div>
 
@@ -207,7 +225,7 @@ export const SettingsPage: React.FC = () => {
               每日复习词数上限（留空则由 FSRS 自动建议：{dailyPlan.suggestedReviewLimit} 词）
             </label>
             <div className="flex gap-2">
-              <input
+              <Input
                 type="number"
                 min={0}
                 max={300}
@@ -219,95 +237,97 @@ export const SettingsPage: React.FC = () => {
                     dailyReviewLimitOverride: val === '' ? null : Math.max(0, Number(val) || 0),
                   });
                 }}
-                className="flex-1 text-sm px-3 py-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-paper)] text-[var(--ink-primary)]"
+                className="flex-1 text-sm"
               />
               {settings.dailyReviewLimitOverride !== null && (
-                <button
-                  type="button"
+                <Button
+                  variant="secondary"
+                  size="sm"
                   onClick={() => updateSettings({ dailyReviewLimitOverride: null })}
-                  className="text-xs px-3 py-2 rounded-lg border border-[var(--border-hairline)] text-[var(--ink-secondary)] cursor-pointer"
                 >
                   恢复自动
-                </button>
+                </Button>
               )}
             </div>
           </div>
 
           <div className="space-y-1.5">
             <label className="text-xs text-[var(--ink-secondary)] block">冲刺目标名称</label>
-            <input
+            <Input
               type="text"
               value={settings.hkuGoalTitle}
               onChange={(e) => updateSettings({ hkuGoalTitle: e.target.value })}
-              className="w-full text-sm px-3 py-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-paper)] text-[var(--ink-primary)]"
+              className="text-sm"
             />
           </div>
 
           <div className="space-y-1.5">
             <label className="text-xs text-[var(--ink-secondary)] block">目标面试日期</label>
-            <input
+            <Input
               type="date"
               value={settings.hkuTargetDate}
               onChange={(e) => updateSettings({ hkuTargetDate: e.target.value })}
-              className="w-full text-sm px-3 py-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-paper)] text-[var(--ink-primary)]"
+              className="text-sm"
             />
           </div>
         </div>
 
-        <div className="flex items-center justify-between pt-2 border-t border-[var(--border-hairline)]">
-          <span className="text-xs text-[var(--ink-secondary)]">默认发音口音偏好（港大面试推荐英音）</span>
-          <div className="inline-flex rounded-lg bg-[var(--bg-subtle)] p-0.5 text-xs">
-            {(['uk', 'us'] as const).map((acc) => (
-              <button
-                key={acc}
-                type="button"
-                onClick={() => updateSettings({ preferredAccent: acc })}
-                className={`px-3 py-1 rounded-md cursor-pointer ${
-                  settings.preferredAccent === acc
-                    ? 'bg-[var(--bg-surface)] text-[var(--accent-oxford)] font-semibold'
-                    : 'text-[var(--ink-secondary)]'
-                }`}
-              >
-                {acc === 'uk' ? '英式英语 (UK)' : '美式英语 (US)'}
-              </button>
-            ))}
-          </div>
-        </div>
-      </section>
+        <EditorialRule />
 
-      {/* 2. Phone & iPad Cross-device Sync (GitHub Private Gist) */}
-      <section className="editorial-card p-5 space-y-4">
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <span className="text-xs text-[var(--ink-secondary)]">
+            默认发音口音偏好（港大面试推荐英音）
+          </span>
+          <SegmentedTabs
+            variant="forest"
+            value={settings.preferredAccent}
+            onChange={(acc) => updateSettings({ preferredAccent: acc })}
+            items={[
+              { id: 'uk', label: '英式英语 (UK)' },
+              { id: 'us', label: '美式英语 (US)' },
+            ]}
+          />
+        </div>
+      </Card>
+
+      {/* 02. Phone & iPad Cross-device Sync (GitHub Private Gist) */}
+      <Card className="p-5 sm:p-6 space-y-4">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h2 className="text-sm font-semibold text-[var(--ink-primary)] flex items-center gap-2">
-              <Cloud className="w-4 h-4 text-[var(--accent-oxford)]" />
+            <h2 className="font-editorial text-lg font-medium text-[var(--ink-primary)] flex items-center gap-2">
+              <Cloud className="w-4 h-4 text-[var(--accent-forest)]" />
               手机与 iPad 跨端同步（GitHub 私有 Gist）
             </h2>
             <p className="text-xs text-[var(--ink-secondary)] mt-1 leading-relaxed">
               无需服务器，永久免费：前往 GitHub → Settings → Developer settings → Personal access tokens (classic) 生成一个<strong>仅勾选 <code>gist</code> 权限</strong>的 Token，在手机和 iPad 上分别粘贴并点击「立即双向同步」即可自动关联同一份私有云存档。
             </p>
           </div>
+          <Badge variant="neutral" mono>
+            02
+          </Badge>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="space-y-1">
-            <label className="text-xs text-[var(--ink-secondary)] block">GitHub Token（仅需 gist 权限）</label>
-            <input
+            <label className="text-xs text-[var(--ink-secondary)] block">
+              GitHub Token（仅需 gist 权限）
+            </label>
+            <Input
               type="password"
               value={settings.gistToken}
               onChange={(e) => updateSettings({ gistToken: e.target.value })}
               placeholder="ghp_xxxxxxxxxxxxxxxxxxxx"
-              className="w-full text-xs px-3 py-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-paper)] text-[var(--ink-primary)]"
             />
           </div>
           <div className="space-y-1">
-            <label className="text-xs text-[var(--ink-secondary)] block">Gist ID（留空将自动查找/创建）</label>
-            <input
+            <label className="text-xs text-[var(--ink-secondary)] block">
+              Gist ID（留空将自动查找/创建）
+            </label>
+            <Input
               type="text"
               value={settings.gistId}
               onChange={(e) => updateSettings({ gistId: e.target.value })}
               placeholder="首次同步后自动填充"
-              className="w-full text-xs px-3 py-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-paper)] text-[var(--ink-primary)]"
             />
           </div>
         </div>
@@ -318,44 +338,40 @@ export const SettingsPage: React.FC = () => {
               type="checkbox"
               checked={settings.autoSync}
               onChange={(e) => updateSettings({ autoSync: e.target.checked })}
-              className="accent-[var(--accent-oxford)]"
+              className="accent-[var(--accent-forest)]"
             />
             打开网页时自动从 Gist 拉取并合并最新进度
           </label>
 
-          <div className="flex items-center gap-2 flex-wrap">
-            <button
-              type="button"
-              disabled={syncStatus === 'syncing'}
-              onClick={() => syncNow(false)}
-              className="inline-flex items-center gap-1.5 text-xs font-medium px-3.5 py-2 rounded-lg bg-[var(--accent-oxford)] text-white disabled:opacity-50 cursor-pointer"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`} />
-              {syncStatus === 'syncing' ? '正在同步…' : '立即双向同步'}
-            </button>
-          </div>
+          <Button
+            variant="primary"
+            size="sm"
+            disabled={syncStatus === 'syncing'}
+            onClick={() => syncNow(false)}
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`} />
+            {syncStatus === 'syncing' ? '正在同步…' : '立即双向同步'}
+          </Button>
         </div>
 
         {syncMessage && (
           <p
             className={`text-xs ${
-              syncStatus === 'error' ? 'text-[var(--accent-crimson)]' : 'text-[var(--accent-oxford)]'
+              syncStatus === 'error' ? 'text-[var(--accent-rose-ink)]' : 'text-[var(--accent-forest)]'
             }`}
           >
             {syncMessage}
           </p>
         )}
 
-        <div className="border-t border-[var(--border-hairline)] pt-3 flex flex-wrap items-center justify-between gap-2">
+        <EditorialRule />
+
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs text-[var(--ink-muted)]">本地文件备份（离线兜底）</span>
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={handleDownloadBackup}
-              className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--ink-primary)] cursor-pointer"
-            >
+            <Button variant="subtle" size="xs" onClick={handleDownloadBackup}>
               <Download className="w-3.5 h-3.5" /> 导出 JSON 备份
-            </button>
+            </Button>
             <input
               ref={backupFileRef}
               type="file"
@@ -363,36 +379,37 @@ export const SettingsPage: React.FC = () => {
               onChange={handleRestoreBackup}
               className="hidden"
             />
-            <button
-              type="button"
-              onClick={() => backupFileRef.current?.click()}
-              className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-primary)] cursor-pointer"
-            >
+            <Button variant="secondary" size="xs" onClick={() => backupFileRef.current?.click()}>
               <Upload className="w-3.5 h-3.5" /> 导入恢复
-            </button>
+            </Button>
           </div>
         </div>
-      </section>
+      </Card>
 
-      {/* 3. Local New Oxford Dictionary Importer */}
-      <section className="editorial-card p-5 space-y-4">
-        <div className="space-y-1">
-          <h2 className="text-sm font-semibold text-[var(--ink-primary)] flex items-center gap-2">
-            <BookOpen className="w-4 h-4 text-[var(--accent-oxford)]" />
-            本地导入《新牛津英汉双解》词典
-          </h2>
-          <p className="text-xs text-[var(--ink-secondary)] leading-relaxed">
-            为遵守版权规范，网站默认内置 MIT 协议的开源双语考纲词典（19,600+ 词条）。如果你本机已有《新牛津英汉双解大词典》的 <code>.mdx</code>（未加密 zlib 版）或转换后的 <code>.json</code> / <code>.tsv</code> 词典文件，可在此直接导入浏览器本地 IndexedDB（绝不上传服务器），查词与闪卡将自动优先展示新牛津释义。
-          </p>
+      {/* 03. Local New Oxford Dictionary Importer */}
+      <Card className="p-5 sm:p-6 space-y-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="space-y-1">
+            <h2 className="font-editorial text-lg font-medium text-[var(--ink-primary)] flex items-center gap-2">
+              <BookOpen className="w-4 h-4 text-[var(--accent-forest)]" />
+              本地导入《新牛津英汉双解》词典
+            </h2>
+            <p className="text-xs text-[var(--ink-secondary)] leading-relaxed">
+              为遵守版权规范，网站默认内置 MIT 协议的开源双语考纲词典（19,600+ 词条）。如果你本机已有《新牛津英汉双解大词典》的 <code>.mdx</code>（未加密 zlib 版）或转换后的 <code>.json</code> / <code>.tsv</code> 词典文件，可在此直接导入浏览器本地 IndexedDB（绝不上传服务器），查词与闪卡将自动优先展示新牛津释义。
+            </p>
+          </div>
+          <Badge variant="neutral" mono>
+            03
+          </Badge>
         </div>
 
         {settings.customDictCount > 0 ? (
-          <div className="rounded-xl bg-[var(--accent-oxford-soft)] border border-[var(--accent-oxford)]/25 p-3.5 flex items-center justify-between gap-3 flex-wrap">
+          <div className="rounded-[6px] bg-[var(--accent-forest-soft)] border border-[var(--accent-forest)]/30 p-3.5 flex items-center justify-between gap-3 flex-wrap">
             <div>
-              <div className="text-xs font-semibold text-[var(--accent-oxford)]">
+              <div className="text-xs font-semibold text-[var(--accent-forest)]">
                 已装载：{settings.customDictName}
               </div>
-              <div className="text-[11px] text-[var(--ink-secondary)] tabular-nums mt-0.5">
+              <div className="font-mono text-[11px] text-[var(--ink-secondary)] tabular-nums mt-0.5">
                 本地索引共 {settings.customDictCount.toLocaleString()} 条释义
               </div>
             </div>
@@ -402,17 +419,13 @@ export const SettingsPage: React.FC = () => {
                   type="checkbox"
                   checked={settings.preferCustomDict}
                   onChange={(e) => updateSettings({ preferCustomDict: e.target.checked })}
-                  className="accent-[var(--accent-oxford)]"
+                  className="accent-[var(--accent-forest)]"
                 />
                 查词优先展示
               </label>
-              <button
-                type="button"
-                onClick={removeCustomDictionary}
-                className="inline-flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface)] text-[var(--accent-crimson)] border border-[var(--border-hairline)] cursor-pointer"
-              >
+              <Button variant="rose" size="xs" onClick={removeCustomDictionary}>
                 <Trash2 className="w-3.5 h-3.5" /> 清除
-              </button>
+              </Button>
             </div>
           </div>
         ) : null}
@@ -425,41 +438,47 @@ export const SettingsPage: React.FC = () => {
             onChange={handleImportNewOxford}
             className="hidden"
           />
-          <button
-            type="button"
+          <Button
+            variant="secondary"
+            size="sm"
             disabled={dictImporting}
             onClick={() => dictFileRef.current?.click()}
-            className="inline-flex items-center gap-1.5 text-xs font-medium px-3.5 py-2 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-strong)] hover:border-[var(--accent-oxford)] text-[var(--ink-primary)] cursor-pointer disabled:opacity-50"
           >
             <Upload className="w-3.5 h-3.5" />
             {dictImporting ? '正在导入词典…' : '选择本地新牛津词典文件 (.mdx / .json / .tsv)'}
-          </button>
-          {dictStatusMsg && <span className="text-xs text-[var(--accent-oxford)]">{dictStatusMsg}</span>}
+          </Button>
+          {dictStatusMsg && <span className="text-xs text-[var(--accent-forest)]">{dictStatusMsg}</span>}
         </div>
-        {dictError && <p className="text-xs text-[var(--accent-crimson)]">{dictError}</p>}
-      </section>
+        {dictError && <p className="text-xs text-[var(--accent-rose-ink)]">{dictError}</p>}
+      </Card>
 
-      {/* 4. Google Translate & Optional AI Passage Generator */}
-      <section className="editorial-card p-5 space-y-4">
-        <h2 className="text-sm font-semibold text-[var(--ink-primary)] flex items-center gap-2">
-          <Globe className="w-4 h-4 text-[var(--accent-slate)]" />
-          谷歌翻译与 AI 专属短文接口（可选）
-        </h2>
+      {/* 04. Google Translate & Optional AI Passage Generator */}
+      <Card className="p-5 sm:p-6 space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="font-editorial text-lg font-medium text-[var(--ink-primary)] flex items-center gap-2">
+            <Globe className="w-4 h-4 text-[var(--accent-slate)]" />
+            谷歌翻译与 AI 专属短文接口（可选）
+          </h2>
+          <Badge variant="neutral" mono>
+            04
+          </Badge>
+        </div>
 
         <div className="space-y-1.5">
           <label className="text-xs text-[var(--ink-secondary)] block">
             谷歌翻译自定义代理/端点（留空默认启用免 Key 快捷查译 + 谷歌外链兜底）
           </label>
-          <input
+          <Input
             type="url"
             value={settings.translateEndpoint}
             onChange={(e) => updateSettings({ translateEndpoint: e.target.value })}
             placeholder="留空即可，或填自建翻译接口如 https://your-worker.dev/translate?q={text}"
-            className="w-full text-xs px-3 py-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-paper)] text-[var(--ink-primary)]"
           />
         </div>
 
-        <div className="border-t border-[var(--border-hairline)] pt-4 space-y-3">
+        <EditorialRule />
+
+        <div className="space-y-3">
           <div className="flex items-center justify-between flex-wrap gap-2">
             <div className="text-xs font-semibold text-[var(--ink-primary)] flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5 text-[var(--accent-amber)]" />
@@ -469,7 +488,7 @@ export const SettingsPage: React.FC = () => {
               href="https://aistudio.google.com/apikey"
               target="_blank"
               rel="noopener noreferrer"
-              className="text-[11px] text-[var(--accent-oxford)] underline"
+              className="text-[11px] text-[var(--accent-forest)] underline"
             >
               免费领取 Gemini API Key →
             </a>
@@ -489,10 +508,10 @@ export const SettingsPage: React.FC = () => {
                     setLlmTestResult(null);
                     showToast(`已填入 ${preset.label} 配置，请粘贴 API Key`);
                   }}
-                  className={`text-xs px-2.5 py-1 rounded-lg border cursor-pointer transition-colors ${
+                  className={`btn-tactile text-xs px-2.5 py-1 rounded-[6px] border cursor-pointer ${
                     active
-                      ? 'bg-[var(--accent-oxford-soft)] border-[var(--accent-oxford)] text-[var(--accent-oxford)] font-medium'
-                      : 'bg-[var(--bg-subtle)] border-[var(--border-hairline)] text-[var(--ink-primary)] hover:border-[var(--accent-oxford)]'
+                      ? 'bg-[var(--accent-forest-soft)] border-[var(--accent-forest)] text-[var(--accent-forest)] font-medium'
+                      : 'bg-[var(--bg-subtle)]/75 border-[var(--border-hairline)] text-[var(--ink-primary)] hover:border-[var(--accent-forest)]'
                   }`}
                 >
                   {preset.label}
@@ -504,57 +523,44 @@ export const SettingsPage: React.FC = () => {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="space-y-1">
               <label className="text-[11px] text-[var(--ink-muted)] block">API Base URL</label>
-              <input
+              <Input
                 type="url"
                 value={settings.llmBaseUrl}
                 onChange={(e) => updateSettings({ llmBaseUrl: e.target.value })}
                 placeholder="https://generativelanguage.googleapis.com/v1beta"
-                className="w-full text-xs px-3 py-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-paper)] text-[var(--ink-primary)]"
               />
             </div>
             <div className="space-y-1">
               <label className="text-[11px] text-[var(--ink-muted)] block">Model 名称</label>
-              <input
+              <Input
                 type="text"
                 value={settings.llmModel}
                 onChange={(e) => updateSettings({ llmModel: e.target.value })}
                 placeholder="gemini-3.5-flash-lite"
-                className="w-full text-xs px-3 py-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-paper)] text-[var(--ink-primary)]"
               />
             </div>
             <div className="space-y-1">
               <label className="text-[11px] text-[var(--ink-muted)] block">API Key</label>
-              <input
+              <Input
                 type="password"
                 value={settings.llmApiKey}
                 onChange={(e) => updateSettings({ llmApiKey: e.target.value })}
                 placeholder="AQ.... 或 sk-..."
-                className="w-full text-xs px-3 py-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-paper)] text-[var(--ink-primary)]"
               />
             </div>
           </div>
 
           <div className="flex items-center gap-2.5 flex-wrap">
-            <button
-              type="button"
-              disabled={llmTesting}
-              onClick={handleTestLlm}
-              className="text-xs px-3.5 py-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-subtle)] hover:border-[var(--accent-oxford)] text-[var(--ink-primary)] disabled:opacity-50 cursor-pointer"
-            >
+            <Button variant="subtle" size="xs" disabled={llmTesting} onClick={handleTestLlm}>
               {llmTesting ? '正在测试连通性…' : '测试接口连通性'}
-            </button>
-            <button
-              type="button"
-              disabled={fetchingModels}
-              onClick={handleFetchModels}
-              className="text-xs px-3.5 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-paper)] hover:border-[var(--accent-oxford)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] disabled:opacity-50 cursor-pointer"
-            >
+            </Button>
+            <Button variant="secondary" size="xs" disabled={fetchingModels} onClick={handleFetchModels}>
               {fetchingModels ? '正在拉取模型…' : '拉取可用模型'}
-            </button>
+            </Button>
             {llmTestResult && (
               <span
                 className={`text-xs ${
-                  llmTestResult.ok ? 'text-[var(--accent-oxford)]' : 'text-[var(--accent-crimson)]'
+                  llmTestResult.ok ? 'text-[var(--accent-forest)]' : 'text-[var(--accent-rose-ink)]'
                 }`}
               >
                 {llmTestResult.msg}
@@ -563,7 +569,7 @@ export const SettingsPage: React.FC = () => {
           </div>
 
           {availableModels.length > 0 && (
-            <div className="rounded-lg bg-[var(--bg-paper)] border border-[var(--border-hairline)] p-3 space-y-2">
+            <div className="rounded-[6px] bg-[var(--bg-paper)]/70 border border-[var(--border-hairline)] p-3 space-y-2">
               <div className="text-[11px] text-[var(--ink-muted)]">点击以下任一模型即可自动填入：</div>
               <div className="flex flex-wrap gap-1.5">
                 {availableModels.map((modelId) => {
@@ -577,10 +583,10 @@ export const SettingsPage: React.FC = () => {
                         setLlmTestResult(null);
                         showToast(`已切换模型为 ${modelId}`);
                       }}
-                      className={`text-[11px] px-2.5 py-1 rounded-md border cursor-pointer transition-colors ${
+                      className={`btn-tactile font-mono text-[11px] px-2.5 py-1 rounded-[4px] border cursor-pointer ${
                         selected
-                          ? 'bg-[var(--accent-oxford)] border-[var(--accent-oxford)] text-white font-medium'
-                          : 'bg-[var(--bg-surface)] border-[var(--border-hairline)] text-[var(--ink-primary)] hover:border-[var(--accent-oxford)]'
+                          ? 'bg-[var(--band-bg)] border-[var(--accent-forest)] text-[var(--band-ink)] font-medium'
+                          : 'bg-[var(--bg-elevated)] border-[var(--border-hairline)] text-[var(--ink-primary)] hover:border-[var(--accent-forest)]'
                       }`}
                     >
                       {modelId}
@@ -591,7 +597,7 @@ export const SettingsPage: React.FC = () => {
             </div>
           )}
         </div>
-      </section>
+      </Card>
     </div>
   );
 };
