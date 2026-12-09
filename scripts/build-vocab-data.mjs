@@ -37,11 +37,21 @@ const BOOK_SPECS = [
     ecdictTag: 'gk',
   },
   {
-    id: 'ielts-core',
-    name: '雅思核心词汇',
-    shortName: '雅思',
+    id: 'ielts-3500',
+    name: '雅思核心 3500 精编',
+    shortName: '雅思精编',
     category: '留学/学术',
-    description: 'IELTS 学术阅读、写作与口语思辨核心词，高度契合外刊精读与学术表达',
+    description: '精简 3500+ 雅思高频核心词，剔除极简水词与生僻词，直击读写听说高含金量词汇',
+    color: '#D97706',
+    url: 'https://raw.githubusercontent.com/RealKai42/qwerty-learner/master/public/dicts/IELTS_3_T.json',
+    ecdictTag: 'ielts',
+  },
+  {
+    id: 'ielts-core',
+    name: '雅思完整大词库',
+    shortName: '雅思完整',
+    category: '留学/学术',
+    description: 'IELTS 完整顺序词库（9300+ 词），适合长周期系统积累与全面覆盖',
     color: '#C26D1F',
     url: 'https://raw.githubusercontent.com/RealKai42/qwerty-learner/master/public/dicts/IELTS_order.json',
     ecdictTag: 'ielts',
@@ -349,13 +359,24 @@ async function main() {
     });
   }
 
-  // Also mark words appearing in at least 2 of the academic syllabus books
+  // Also mark words appearing in at least 2 distinct academic exam families
+  const academicFamilies = [
+    ['ielts-3500', 'ielts-core'],
+    ['toefl'],
+    ['cet6'],
+    ['tem4'],
+    ['tem8'],
+  ];
   const academicBookHits = new Map();
-  for (const acadId of ['ielts-core', 'toefl', 'cet6', 'tem4', 'tem8']) {
-    for (const w of bookWordLists.get(acadId) || []) {
-      if (dictCore[w]) {
-        academicBookHits.set(w, (academicBookHits.get(w) || 0) + 1);
+  for (const familyIds of academicFamilies) {
+    const familyWords = new Set();
+    for (const id of familyIds) {
+      for (const w of bookWordLists.get(id) || []) {
+        if (dictCore[w]) familyWords.add(w);
       }
+    }
+    for (const w of familyWords) {
+      academicBookHits.set(w, (academicBookHits.get(w) || 0) + 1);
     }
   }
   for (const [w, hits] of academicBookHits.entries()) {

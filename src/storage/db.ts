@@ -46,7 +46,7 @@ export function getDefaultSettings(): UserSettings {
   const hkuTargetDate = defaultTarget.toISOString().slice(0, 10);
 
   return {
-    selectedBookIds: ['gaokao-3500', 'ielts-core'],
+    selectedBookIds: ['gaokao-3500', 'ielts-3500'],
     dailyNewLimit: 20,
     dailyReviewLimitOverride: null,
     vocabFilterLevel: 'highschool',
