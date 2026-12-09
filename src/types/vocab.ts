@@ -79,6 +79,9 @@ export interface WordProgress {
   updatedAt: string;
 }
 
+export type PassageSourceKind = 'curated' | 'pasted' | 'ai' | 'news' | 'url';
+export type PassageStyleKind = 'editorial' | 'story' | 'science' | 'news-adapt';
+
 export interface PassageItem {
   id: string;
   title: string;
@@ -87,9 +90,64 @@ export interface PassageItem {
   readingMinutes: number;
   prompt?: string;
   content: string;
-  source: 'curated' | 'pasted' | 'ai';
+  source: PassageSourceKind;
   targetWords?: string[];
   createdAt?: string;
+  /** Daily chunk metadata (YYYY-MM-DD, 0-based part index, signature of target words) */
+  dailyDate?: string;
+  partIndex?: number;
+  chunkSignature?: string;
+  style?: PassageStyleKind;
+  /** Word-coverage verification results against targetWords */
+  coveredWords?: string[];
+  missingWords?: string[];
+  /** Real news / web article source attribution */
+  sourceName?: string;
+  sourceUrl?: string;
+  publishedAt?: string;
+  summary?: string;
+}
+
+export interface DailyReadingPart {
+  date: string;
+  partIndex: number;
+  totalParts: number;
+  words: string[];
+  signature: string;
+}
+
+export interface NewsArticleItem {
+  id: string;
+  title: string;
+  sourceName: string;
+  category: string;
+  url: string;
+  publishedAt: string;
+  summary: string;
+  content: string;
+  wordCount: number;
+  readingMinutes: number;
+}
+
+export interface DailyNewsSnapshot {
+  generatedAt: string;
+  date: string;
+  isSeedFallback?: boolean;
+  articles: NewsArticleItem[];
+}
+
+export interface RankedNewsArticle extends NewsArticleItem {
+  score: number;
+  matchedTodayWords: string[];
+  matchedStarredWords: string[];
+  matchedBookWords: string[];
+}
+
+export interface PublicQuotaInfo {
+  used: number;
+  limit: number;
+  remaining: number;
+  resetDate: string;
 }
 
 export interface CheckinRecord {
@@ -138,6 +196,10 @@ export interface UserSettings {
   llmBaseUrl: string;
   llmApiKey: string;
   llmModel: string;
+  /** Optional Serverless Cloud API base URL (Vercel / Cloudflare Workers); empty uses same-origin when hosted there */
+  cloudApiBaseUrl: string;
+  /** Preferred prose style for daily personalized AI passages */
+  preferredPassageStyle: PassageStyleKind;
   /** Optional Google Translate custom proxy/endpoint; empty uses built-in quick mode */
   translateEndpoint: string;
   /** Imported local dictionary display metadata */

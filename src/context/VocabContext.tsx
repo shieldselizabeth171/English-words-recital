@@ -36,6 +36,7 @@ import type {
   CheckinRecord,
   CompactDictMap,
   CustomDictEntry,
+  DailyNewsSnapshot,
   DailyPlan,
   LemmaMap,
   PassageItem,
@@ -62,6 +63,7 @@ interface VocabContextValue {
   curatedPassages: PassageItem[];
   customPassages: PassageItem[];
   allPassages: PassageItem[];
+  staticDailyNews: DailyNewsSnapshot | null;
   settings: UserSettings;
   progressMap: Record<string, WordProgress>;
   checkins: Record<string, CheckinRecord>;
@@ -80,6 +82,11 @@ interface VocabContextValue {
   clearToast: () => void;
   updateSettings: (patch: Partial<UserSettings>) => Promise<void>;
   reviewWord: (word: string, grade: ReviewGrade, contextSentence?: string) => Promise<void>;
+  batchReviewWords: (
+    entries: Array<{ word: string; grade: ReviewGrade; contextSentence?: string }>,
+    passageId?: string,
+    readingMinutes?: number
+  ) => Promise<void>;
   toggleStarWord: (word: string, contextSentence?: string, passageId?: string) => Promise<void>;
   toggleExtraQueueWord: (word: string, contextSentence?: string) => Promise<void>;
   updateWordNote: (word: string, note: string) => Promise<void>;
@@ -88,7 +95,7 @@ interface VocabContextValue {
   recordPassageCompleted: (passageId: string, minutes?: number) => Promise<void>;
   addCustomWordbook: (book: WordbookData) => Promise<void>;
   removeCustomWordbook: (id: string) => Promise<void>;
-  addCustomPassage: (passage: PassageItem) => Promise<void>;
+  addCustomPassage: (passage: PassageItem, silent?: boolean) => Promise<void>;
   removeCustomPassage: (id: string) => Promise<void>;
   installCustomDictionary: (
     sourceName: string,
@@ -125,6 +132,7 @@ export const VocabProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [customBooks, setCustomBooks] = useState<WordbookData[]>([]);
   const [curatedPassages, setCuratedPassages] = useState<PassageItem[]>([]);
   const [customPassages, setCustomPassages] = useState<PassageItem[]>([]);
+  const [staticDailyNews, setStaticDailyNews] = useState<DailyNewsSnapshot | null>(null);
 
   const [settings, setSettings] = useState<UserSettings>(getDefaultSettings);
   const [progressMap, setProgressMap] = useState<Record<string, WordProgress>>({});
@@ -181,6 +189,7 @@ export const VocabProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           basicLevelsData,
           booksIndex,
           hkuPassagesRaw,
+          dailyNewsRaw,
         ] = await Promise.all([
           loadSettings(),
           loadAllProgress(),
@@ -195,9 +204,10 @@ export const VocabProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           })),
           fetchJson<WordbookMeta[]>('data/wordbooks/index.json'),
           fetchJson<Omit<PassageItem, 'source'>[]>('data/passages/hku-curated.json'),
+          fetchJson<DailyNewsSnapshot>('data/daily-news.json').catch(() => null),
         ]);
 
-        // Load all 7 built-in wordbook lists in parallel (small JSONs, ~350KB total)
+        // Load all built-in wordbook lists in parallel
         const bookPayloads = await Promise.all(
           booksIndex.map((meta) => fetchJson<WordbookData>(`data/wordbooks/${meta.id}.json`))
         );
@@ -225,6 +235,7 @@ export const VocabProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             source: 'curated' as const,
           }))
         );
+        setStaticDailyNews(dailyNewsRaw);
         setReady(true);
       } catch (err) {
         if (!cancelled) {
@@ -305,15 +316,20 @@ export const VocabProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       overrideCheckins?: Record<string, CheckinRecord>,
       overrideCustomBooks?: WordbookData[],
       overrideCustomPassages?: PassageItem[]
-    ): SyncPayload => ({
-      version: 1,
-      exportedAt: new Date().toISOString(),
-      settings: stripLocalOnlySettings(overrideSettings || settings),
-      progress: overrideProgress || progressMap,
-      checkins: overrideCheckins || checkins,
-      customBooks: overrideCustomBooks || customBooks,
-      customPassages: overrideCustomPassages || customPassages,
-    }),
+    ): SyncPayload => {
+      const passagesToSync = (overrideCustomPassages || customPassages)
+        .filter((p) => p.source !== 'news')
+        .slice(0, 30);
+      return {
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        settings: stripLocalOnlySettings(overrideSettings || settings),
+        progress: overrideProgress || progressMap,
+        checkins: overrideCheckins || checkins,
+        customBooks: overrideCustomBooks || customBooks,
+        customPassages: passagesToSync,
+      };
+    },
     [settings, progressMap, checkins, customBooks, customPassages]
   );
 
@@ -395,8 +411,8 @@ export const VocabProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [settings]
   );
 
-  const bumpTodayCheckin = useCallback(
-    async (delta: { newWords?: number; reviewWords?: number; passages?: number; minutes?: number }) => {
+  const computeNextTodayCheckin = useCallback(
+    (delta: { newWords?: number; reviewWords?: number; passages?: number; minutes?: number }): CheckinRecord => {
       const date = getTodayDateStr();
       const prev = checkins[date] || {
         date,
@@ -417,7 +433,7 @@ export const VocabProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const goalCompleted =
         prev.goalCompleted || (totalTodayGoal > 0 && doneToday >= Math.min(totalTodayGoal, settings.dailyNewLimit));
 
-      const nextRec: CheckinRecord = {
+      return {
         date,
         newWordsCount,
         reviewWordsCount,
@@ -426,12 +442,18 @@ export const VocabProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         goalCompleted,
         updatedAt: new Date().toISOString(),
       };
+    },
+    [checkins, settings.dailyNewLimit, dailyPlan.effectiveReviewLimit]
+  );
 
-      setCheckins((curr) => ({ ...curr, [date]: nextRec }));
+  const bumpTodayCheckin = useCallback(
+    async (delta: { newWords?: number; reviewWords?: number; passages?: number; minutes?: number }) => {
+      const nextRec = computeNextTodayCheckin(delta);
+      setCheckins((curr) => ({ ...curr, [nextRec.date]: nextRec }));
       await saveCheckin(nextRec);
       return nextRec;
     },
-    [checkins, settings.dailyNewLimit, dailyPlan.effectiveReviewLimit]
+    [computeNextTodayCheckin]
   );
 
   const reviewWord = useCallback(
@@ -444,14 +466,69 @@ export const VocabProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         updated.contextSentence = contextSentence;
       }
 
-      setProgressMap((curr) => ({ ...curr, [key]: updated }));
-      await saveWordProgress(updated);
-      await bumpTodayCheckin({
+      const nextCheckin = computeNextTodayCheckin({
         newWords: isNewWord ? 1 : 0,
         reviewWords: isNewWord ? 0 : 1,
       });
+
+      setProgressMap((curr) => ({ ...curr, [key]: updated }));
+      setCheckins((curr) => ({ ...curr, [nextCheckin.date]: nextCheckin }));
+      await Promise.all([saveWordProgress(updated), saveCheckin(nextCheckin)]);
     },
-    [progressMap, bumpTodayCheckin]
+    [progressMap, computeNextTodayCheckin]
+  );
+
+  const batchReviewWords = useCallback(
+    async (
+      entries: Array<{ word: string; grade: ReviewGrade; contextSentence?: string }>,
+      passageId?: string,
+      readingMinutes?: number
+    ) => {
+      const updatesByWord: Record<string, WordProgress> = {};
+      let newWordsCount = 0;
+      let reviewWordsCount = 0;
+
+      for (const entry of entries) {
+        const key = entry.word.trim().toLowerCase();
+        if (!key) continue;
+        const current = updatesByWord[key] || progressMap[key];
+        const { updated, isNewWord } = applyWordReview(key, current, entry.grade);
+        if (entry.contextSentence && !updated.contextSentence) {
+          updated.contextSentence = entry.contextSentence;
+        }
+        if (passageId && !updated.contextPassageId) {
+          updated.contextPassageId = passageId;
+        }
+        updatesByWord[key] = updated;
+        if (isNewWord) newWordsCount++;
+        else reviewWordsCount++;
+      }
+
+      const changedList = Object.values(updatesByWord);
+      const nextCheckin = computeNextTodayCheckin({
+        newWords: newWordsCount,
+        reviewWords: reviewWordsCount,
+        passages: passageId ? 1 : 0,
+        minutes: readingMinutes ?? (passageId ? 3 : 0),
+      });
+
+      if (changedList.length > 0) {
+        setProgressMap((curr) => ({ ...curr, ...updatesByWord }));
+      }
+      setCheckins((curr) => ({ ...curr, [nextCheckin.date]: nextCheckin }));
+
+      await Promise.all([
+        changedList.length > 0 ? bulkSaveProgress(changedList) : Promise.resolve(),
+        saveCheckin(nextCheckin),
+      ]);
+
+      showToast(
+        changedList.length > 0
+          ? `已完成本篇 ${changedList.length} 个词的 FSRS 评分并记入今日打卡！`
+          : '本篇精读已记入今日打卡！'
+      );
+    },
+    [progressMap, computeNextTodayCheckin, showToast]
   );
 
   const toggleStarWord = useCallback(
@@ -693,10 +770,12 @@ export const VocabProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   );
 
   const addCustomPassage = useCallback(
-    async (passage: PassageItem) => {
+    async (passage: PassageItem, silent = false) => {
       await saveCustomPassage(passage);
       setCustomPassages((prev) => [passage, ...prev.filter((p) => p.id !== passage.id)]);
-      showToast(`已保存短文「${passage.title}」`);
+      if (!silent) {
+        showToast(`已保存短文「${passage.title}」`);
+      }
     },
     [showToast]
   );
@@ -768,6 +847,7 @@ export const VocabProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         curatedPassages,
         customPassages,
         allPassages,
+        staticDailyNews,
         settings,
         progressMap,
         checkins,
@@ -786,6 +866,7 @@ export const VocabProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         clearToast,
         updateSettings,
         reviewWord,
+        batchReviewWords,
         toggleStarWord,
         toggleExtraQueueWord,
         updateWordNote,

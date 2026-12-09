@@ -4,7 +4,9 @@ import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig(({ mode }) => {
-  const base = mode === 'production' ? '/English-words-recital/' : '/';
+  const base =
+    process.env.VITE_BASE_PATH ||
+    (process.env.VERCEL ? '/' : mode === 'production' ? '/English-words-recital/' : '/');
   return {
     base,
     plugins: [
@@ -36,6 +38,18 @@ export default defineConfig(({ mode }) => {
           globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
           runtimeCaching: [
             {
+              urlPattern: /\/data\/daily-news\.json$/,
+              handler: 'NetworkFirst',
+              options: {
+                cacheName: 'daily-news-cache',
+                networkTimeoutSeconds: 4,
+                expiration: {
+                  maxEntries: 2,
+                  maxAgeSeconds: 60 * 60 * 24,
+                },
+              },
+            },
+            {
               urlPattern: /\/data\/.*\.json$/,
               handler: 'StaleWhileRevalidate',
               options: {
@@ -53,7 +67,7 @@ export default defineConfig(({ mode }) => {
     test: {
       globals: true,
       environment: 'node',
-      include: ['src/**/*.test.ts'],
+      include: ['src/**/*.test.ts', 'api-core/**/*.test.ts'],
     },
   };
 });

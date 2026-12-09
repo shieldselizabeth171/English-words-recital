@@ -23,6 +23,7 @@ export function stripLocalOnlySettings(settings: UserSettings): Partial<UserSett
     preferredAccent: settings.preferredAccent,
     theme: settings.theme,
     highlightMode: settings.highlightMode,
+    preferredPassageStyle: settings.preferredPassageStyle,
     hkuTargetDate: settings.hkuTargetDate,
     hkuGoalTitle: settings.hkuGoalTitle,
     updatedAt: settings.updatedAt,

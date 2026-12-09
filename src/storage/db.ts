@@ -62,6 +62,8 @@ export function getDefaultSettings(): UserSettings {
     llmBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
     llmApiKey: '',
     llmModel: 'gemini-3.5-flash-lite',
+    cloudApiBaseUrl: (import.meta.env.VITE_API_BASE_URL || '').trim(),
+    preferredPassageStyle: 'editorial',
     translateEndpoint: '',
     customDictName: '',
     customDictCount: 0,

@@ -31,7 +31,10 @@ jobs:
         run: npm ci
 
       - name: Run unit tests & typecheck
-        run: npm run typecheck && npm run test
+        run: npm run typecheck && npm run typecheck:server && npm run test
+
+      - name: Refresh daily English news snapshot (non-fatal)
+        run: node scripts/fetch-daily-news.mjs || true
 
       - name: Build production bundle
         run: npm run build

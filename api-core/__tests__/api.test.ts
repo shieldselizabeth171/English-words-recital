@@ -1,0 +1,163 @@
+import { describe, expect, it, vi } from 'vitest';
+import { handleGeneratePassage, verifyServerWordCoverage } from '../generatePassage';
+import { handleApiRequest } from '../router';
+import { consumeQuota, signQuotaToken, verifyQuotaToken } from '../rateLimit';
+import { assertSafePublicUrl } from '../urlSafety';
+
+describe('Serverless SSRF safety guard', () => {
+  it('blocks localhost, private IPv4/IPv6, link-local metadata, and non-http protocols', () => {
+    expect(() => assertSafePublicUrl('http://localhost:3000')).toThrow();
+    expect(() => assertSafePublicUrl('http://127.0.0.1/secret')).toThrow();
+    expect(() => assertSafePublicUrl('http://169.254.169.254/latest/meta-data')).toThrow();
+    expect(() => assertSafePublicUrl('http://10.0.0.1/admin')).toThrow();
+    expect(() => assertSafePublicUrl('http://192.168.1.1')).toThrow();
+    expect(() => assertSafePublicUrl('http://[::1]/')).toThrow();
+    expect(() => assertSafePublicUrl('file:///etc/passwd')).toThrow();
+    expect(() => assertSafePublicUrl('https://user:pass@example.com/a')).toThrow();
+
+    const safe = assertSafePublicUrl('https://www.theguardian.com/science/2026/article');
+    expect(safe.hostname).toBe('www.theguardian.com');
+  });
+});
+
+describe('Public quota HMAC rate limiter', () => {
+  it('signs, verifies, decrements daily quota, and returns not allowed once limit reached', async () => {
+    const secret = 'test-quota-secret-123';
+    const token = await signQuotaToken({ d: '2026-12-09', c: 2 }, secret);
+    const verified = await verifyQuotaToken(token, secret);
+    expect(verified).toEqual({ d: '2026-12-09', c: 2 });
+    expect(await verifyQuotaToken(token + 'tampered', secret)).toBeNull();
+
+    const env = {
+      PUBLIC_DAILY_LIMIT: '3',
+      QUOTA_SECRET: secret,
+    };
+
+    let currentToken = '';
+    const fixedNow = new Date('2026-12-09T04:00:00Z'); // 2026-12-09 Beijing
+    for (let step = 1; step <= 3; step++) {
+      const req = new Request('https://example.com/api/generate-passage', {
+        method: 'POST',
+        headers: {
+          'x-forwarded-for': '203.0.113.10',
+          ...(currentToken ? { 'X-LexiContext-Quota-Token': currentToken } : {}),
+        },
+      });
+      const res = await consumeQuota(req, env, fixedNow);
+      expect(res.allowed).toBe(true);
+      expect(res.quota.used).toBe(step);
+      expect(res.quota.remaining).toBe(3 - step);
+      currentToken = res.token;
+    }
+
+    const blockedReq = new Request('https://example.com/api/generate-passage', {
+      method: 'POST',
+      headers: {
+        'x-forwarded-for': '203.0.113.10',
+        'X-LexiContext-Quota-Token': currentToken,
+      },
+    });
+    const blocked = await consumeQuota(blockedReq, env, fixedNow);
+    expect(blocked.allowed).toBe(false);
+    expect(blocked.quota.remaining).toBe(0);
+  });
+});
+
+describe('Server passage generator & coverage auto-repair', () => {
+  it('checks suffix coverage accurately and performs 1 automatic repair pass when words are omitted', async () => {
+    const cov = verifyServerWordCoverage(
+      'Researchers advocates resilient policies and scrutinized outcomes.',
+      ['advocate', 'resilient', 'scrutiny', 'pragmatic']
+    );
+    expect(cov.coveredWords).toEqual(['advocate', 'resilient']);
+    expect(cov.missingWords).toEqual(['scrutiny', 'pragmatic']);
+
+    const fetchMock = vi
+      .fn()
+      // First call omits 'pragmatic'
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      text: JSON.stringify({
+                        title: 'First Draft',
+                        content: 'Resilient planners advocate careful scrutiny.',
+                        prompt: 'Why does scrutiny matter?',
+                      }),
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      )
+      // Repair call adds 'pragmatic'
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      text: JSON.stringify({
+                        title: 'Repaired Final Draft',
+                        content: 'Resilient planners advocate pragmatic solutions under public scrutiny.',
+                        prompt: 'Why does pragmatic design matter?',
+                      }),
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      );
+
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const req = new Request('https://example.com/api/generate-passage', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '198.51.100.77' },
+        body: JSON.stringify({
+          targetWords: ['resilient', 'advocate', 'pragmatic', 'scrutiny'],
+          topic: 'Urban Policy',
+          style: 'editorial',
+        }),
+      });
+
+      const res = await handleGeneratePassage(req, {
+        LLM_API_KEY: 'AQ.mock-key',
+        PUBLIC_DAILY_LIMIT: '5',
+        QUOTA_SECRET: 'repair-test-secret',
+      });
+
+      expect(res.status).toBe(200);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(res.body.title).toBe('Repaired Final Draft');
+      expect(res.body.missingWords).toEqual([]);
+      // Repair pass must NOT deduct a second quota unit!
+      expect((res.body.quota as { used: number; remaining: number }).used).toBe(1);
+      expect((res.body.quota as { used: number; remaining: number }).remaining).toBe(4);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('handles /api/health endpoint cleanly via router', async () => {
+    const req = new Request('https://example.com/api/health', { method: 'GET' });
+    const res = await handleApiRequest(req, { LLM_API_KEY: 'sk-test', PUBLIC_DAILY_LIMIT: '5' });
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as { ok: boolean; aiConfigured: boolean; dailyLimit: number };
+    expect(data.ok).toBe(true);
+    expect(data.aiConfigured).toBe(true);
+    expect(data.dailyLimit).toBe(5);
+  });
+});

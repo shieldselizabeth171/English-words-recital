@@ -365,3 +365,119 @@ describe('GitHub Gist cross-device merge', () => {
     expect(merged.checkins['2026-12-09'].goalCompleted).toBe(true);
   });
 });
+
+import {
+  buildClozeSegments,
+  buildDailyReadingParts,
+  verifyPassageWordCoverage,
+} from '../dailyReadingEngine';
+import { rankNewsForUser } from '../newsFeedService';
+
+describe('Daily dynamic reading engine & personalized news ranker', () => {
+  it('splits daily targets into balanced 8-10 word parts without tiny trailing chunks', () => {
+    expect(buildDailyReadingParts('2026-12-09', [])).toEqual([]);
+
+    const parts5 = buildDailyReadingParts('2026-12-09', ['a', 'b', 'c', 'd', 'e']);
+    expect(parts5).toHaveLength(1);
+    expect(parts5[0].words).toEqual(['a', 'b', 'c', 'd', 'e']);
+    expect(parts5[0].signature).toBe('2026-12-09::a,b,c,d,e');
+
+    const words12 = Array.from({ length: 12 }, (_, i) => `word${i + 1}`);
+    const parts12 = buildDailyReadingParts('2026-12-09', words12);
+    expect(parts12.map((p) => p.words.length)).toEqual([6, 6]);
+
+    const words20 = Array.from({ length: 20 }, (_, i) => `word${i + 1}`);
+    const parts20 = buildDailyReadingParts('2026-12-09', words20);
+    expect(parts20.map((p) => p.words.length)).toEqual([10, 10]);
+
+    const words30 = Array.from({ length: 30 }, (_, i) => `word${i + 1}`);
+    const parts30 = buildDailyReadingParts('2026-12-09', words30);
+    expect(parts30.map((p) => p.words.length)).toEqual([10, 10, 10]);
+  });
+
+  it('verifies target word coverage including inflected forms and detects missing words', () => {
+    const cov = verifyPassageWordCoverage(
+      'Educators perceived resilient civic scrutiny, though advocates debated costs.',
+      ['perceive', 'resilient', 'advocate', 'scrutiny', 'ephemeral'],
+      { perceived: 'perceive' },
+      mockDict,
+      new Set(['perceive', 'resilient', 'advocate', 'scrutiny'])
+    );
+    expect(cov.coveredWords).toEqual(['perceive', 'resilient', 'advocate', 'scrutiny']);
+    expect(cov.missingWords).toEqual(['ephemeral']);
+    expect(cov.coverageRate).toBeCloseTo(0.8);
+  });
+
+  it('builds zero-AI interactive Cloze blanks for the first occurrence of each target word', () => {
+    const tok = tokenizePassage(
+      'Students perceived resilient ideas; resilient citizens matter.',
+      {
+        lemmaMap: { perceived: 'perceive' },
+        dictCore: mockDict,
+        todayTargetSet: new Set(['perceive', 'resilient']),
+        bookWordSet: new Set(['perceive', 'resilient']),
+        progressMap: {},
+        highlightMode: 'all-books',
+      }
+    );
+    const cloze = buildClozeSegments(
+      tok.paragraphs,
+      new Set(['perceive', 'resilient']),
+      mockDict
+    );
+    expect(cloze.blanks.map((b) => b.lemma)).toEqual(['perceive', 'resilient']);
+    expect(cloze.blanks[0].expectedRaw).toBe('perceived');
+    expect(cloze.blanks[0].zhHint).toContain('察觉');
+    expect(cloze.wordBank).toHaveLength(2);
+  });
+
+  it('ranks real news articles differently for different users according to personal daily targets', () => {
+    const articles = [
+      {
+        id: 'n1',
+        title: 'Tech Scrutiny',
+        sourceName: 'BBC News',
+        category: 'Technology',
+        url: 'https://bbc.co.uk/1',
+        publishedAt: '2026-12-09T10:00:00Z',
+        summary: 'Summary 1',
+        content: 'Analysts advocate deep scrutiny over ephemeral software trends.',
+        wordCount: 8,
+        readingMinutes: 1,
+      },
+      {
+        id: 'n2',
+        title: 'Resilient Grids',
+        sourceName: 'The Guardian',
+        category: 'Science',
+        url: 'https://theguardian.com/2',
+        publishedAt: '2026-12-09T11:00:00Z',
+        summary: 'Summary 2',
+        content: 'Planners perceive higher grid capacity and resilient storage.',
+        wordCount: 8,
+        readingMinutes: 1,
+      },
+    ];
+
+    const userA = rankNewsForUser(articles, {
+      todayTargetSet: new Set(['advocate', 'scrutiny', 'ephemeral']),
+      starredSet: new Set(),
+      activeBookWordSet: new Set(['advocate', 'scrutiny']),
+      lemmaMap: {},
+      dictCore: mockDict,
+    });
+    expect(userA[0].id).toBe('n1');
+    expect(userA[0].matchedTodayWords).toEqual(['advocate', 'scrutiny', 'ephemeral']);
+
+    const userB = rankNewsForUser(articles, {
+      todayTargetSet: new Set(['perceive', 'capacity', 'resilient']),
+      starredSet: new Set(),
+      activeBookWordSet: new Set(['perceive', 'capacity', 'resilient']),
+      lemmaMap: {},
+      dictCore: mockDict,
+    });
+    expect(userB[0].id).toBe('n2');
+    expect(userB[0].matchedTodayWords).toEqual(['perceive', 'capacity', 'resilient']);
+  });
+});
+

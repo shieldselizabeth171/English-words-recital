@@ -1,16 +1,24 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Archive,
   CheckCircle2,
-  ClipboardPaste,
   Eye,
+  ExternalLink,
   Globe,
   MessageSquareQuote,
+  Newspaper,
   PanelRightClose,
+  Puzzle,
+  RefreshCw,
+  Settings2,
   Sparkles,
   Trash2,
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { ClozePracticeView } from '../components/ClozePracticeView';
+import { DailyNewsRail } from '../components/DailyNewsRail';
+import { PassageReviewPanel } from '../components/PassageReviewPanel';
 import { WordInspector } from '../components/WordInspector';
 import {
   Badge,
@@ -18,87 +26,370 @@ import {
   Button,
   Card,
   EditorialRule,
-  Input,
   SegmentedTabs,
-  Select,
-  Textarea,
 } from '../components/ui';
 import { useVocab } from '../context/VocabContext';
-import { generateContextPassage } from '../core/aiPassageGenerator';
+import {
+  type CloudHealthResult,
+  generateContextPassage,
+  hasCloudEndpointConfigured,
+  PASSAGE_STYLES,
+  probeCloudApiHealth,
+  resolveCloudApiBase,
+} from '../core/aiPassageGenerator';
+import {
+  buildClozeSegments,
+  buildDailyReadingParts,
+} from '../core/dailyReadingEngine';
 import {
   speakText,
   speakWord,
   stopSpeaking,
   translateWithGoogle,
 } from '../core/dictionaryService';
+import {
+  fetchWebArticleByUrl,
+  loadDailyNews,
+  newsArticleToPassage,
+  rankNewsForUser,
+} from '../core/newsFeedService';
+import { getTodayDateStr } from '../core/srsScheduler';
 import { tokenizePassage } from '../core/textTokenizer';
-import type { PassageItem } from '../types/vocab';
+import type {
+  DailyNewsSnapshot,
+  PassageItem,
+  PassageStyleKind,
+  PublicQuotaInfo,
+  RankedNewsArticle,
+  ReviewGrade,
+} from '../types/vocab';
+
+type StudioTab = 'daily' | 'news' | 'archive';
 
 const AI_TOPICS = [
-  '人工智能与学术伦理',
+  '当代科技与社会思辨',
   '城市规划与可持续发展',
-  '教育公平与批判性思维',
-  '生物科技与社会伦理',
-  '全球气候治理与经济转型',
+  '教育公平与认知心理',
+  '生物科技与公共伦理',
+  '全球气候与经济转型',
 ];
 
 export const ParagraphModePage: React.FC = () => {
   const {
     allPassages,
+    curatedPassages,
+    customPassages,
+    staticDailyNews,
     dictCore,
     lemmaMap,
     activeBookWordSet,
     dailyPlan,
-    starredQueue,
     progressMap,
     settings,
     updateSettings,
-    reviewWord,
-    recordPassageCompleted,
+    toggleStarWord,
+    batchReviewWords,
     addCustomPassage,
     removeCustomPassage,
     showToast,
   } = useVocab();
 
-  const [selectedPassageId, setSelectedPassageId] = useState<string>(
-    allPassages[0]?.id || 'hku-01-ai-education'
-  );
+  const todayDateStr = getTodayDateStr();
+
+  const [studioTab, setStudioTab] = useState<StudioTab>('daily');
+  const [selectedPassageId, setSelectedPassageId] = useState<string>('');
+  const [ephemeralPassage, setEphemeralPassage] = useState<PassageItem | null>(null);
   const [selectedWordInfo, setSelectedWordInfo] = useState<{
     lemma: string;
     raw: string;
     sentence: string;
   } | null>(null);
 
-  // Reading helpers
+  // Reading helpers & interactive Cloze
   const [isReadingAloud, setIsReadingAloud] = useState(false);
   const [readSpeed, setReadSpeed] = useState<number>(0.95);
   const [fullTranslation, setFullTranslation] = useState<string | null>(null);
   const [translatingFull, setTranslatingFull] = useState(false);
+  const [isClozeMode, setIsClozeMode] = useState(false);
+  const [clozeOverrides, setClozeOverrides] = useState<Record<string, ReviewGrade> | null>(null);
 
-  // Paste custom article modal state
-  const [showPastePanel, setShowPastePanel] = useState(false);
-  const [pasteTitle, setPasteTitle] = useState('');
-  const [pasteContent, setPasteContent] = useState('');
+  // Cloud health & quota state
+  const [cloudHealth, setCloudHealth] = useState<CloudHealthResult | null>(null);
+  const [cloudProbeDone, setCloudProbeDone] = useState(false);
+  const [quotaInfo, setQuotaInfo] = useState<PublicQuotaInfo | null>(null);
 
-  // AI generation panel state
-  const [showAiPanel, setShowAiPanel] = useState(false);
-  const [aiTopic, setAiTopic] = useState(AI_TOPICS[0]);
-  const [aiSource, setAiSource] = useState<'today' | 'starred'>('today');
-  const [aiGenerating, setAiGenerating] = useState(false);
-  const [aiError, setAiError] = useState<string | null>(null);
+  // Daily personalized generation state
+  const [dailyTopicIdx, setDailyTopicIdx] = useState(0);
+  const [generatingSignature, setGeneratingSignature] = useState<string | null>(null);
+  const [dailyGenError, setDailyGenError] = useState<string | null>(null);
+  const autoTriedSignaturesRef = useRef<Set<string>>(new Set());
 
-  const activePassageIndex = useMemo(() => {
-    const idx = allPassages.findIndex((p) => p.id === selectedPassageId);
-    return idx >= 0 ? idx : 0;
-  }, [allPassages, selectedPassageId]);
+  // Daily news feed state
+  const [newsSnapshot, setNewsSnapshot] = useState<DailyNewsSnapshot | null>(staticDailyNews);
+  const [newsSourceMode, setNewsSourceMode] = useState<'live-api' | 'static-snapshot' | 'none'>(
+    staticDailyNews ? 'static-snapshot' : 'none'
+  );
+  const [loadingNews, setLoadingNews] = useState(false);
 
-  const activePassage: PassageItem | undefined =
-    allPassages[activePassageIndex] || allPassages[0];
+  const readerCardRef = useRef<HTMLDivElement | null>(null);
+
+  const apiBase = useMemo(() => resolveCloudApiBase(settings), [settings]);
+  const hasByokKey = Boolean(settings.llmApiKey.trim());
+  const canUseAi = hasByokKey || Boolean(cloudHealth?.aiConfigured);
+  const canFetchUrl = hasCloudEndpointConfigured(settings) && Boolean(cloudHealth?.ok);
+
+  // Probe cloud health once on mount / whenever cloudApiBaseUrl changes
+  useEffect(() => {
+    let active = true;
+    setCloudProbeDone(false);
+    probeCloudApiHealth(settings).then((res) => {
+      if (!active) return;
+      setCloudHealth(res);
+      if (res?.quota) setQuotaInfo(res.quota);
+      setCloudProbeDone(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, [settings.cloudApiBaseUrl]);
+
+  // Load daily news (cached live API -> static snapshot fallback)
+  const refreshNews = useCallback(
+    async (forceRefresh = false) => {
+      setLoadingNews(true);
+      try {
+        const res = await loadDailyNews(apiBase, staticDailyNews, forceRefresh);
+        if (res.snapshot) {
+          setNewsSnapshot(res.snapshot);
+          setNewsSourceMode(res.sourceMode);
+        }
+      } finally {
+        setLoadingNews(false);
+      }
+    },
+    [apiBase, staticDailyNews]
+  );
+
+  useEffect(() => {
+    void refreshNews(false);
+  }, [refreshNews]);
 
   const todayTargetSet = useMemo(
     () => new Set(dailyPlan.todayAllTargets),
     [dailyPlan.todayAllTargets]
   );
+
+  const starredSet = useMemo(() => {
+    const s = new Set<string>();
+    for (const p of Object.values(progressMap)) {
+      if (p.starred && !p.mastered) s.add(p.word);
+    }
+    return s;
+  }, [progressMap]);
+
+  const rankedNewsArticles = useMemo(() => {
+    const rawArticles = newsSnapshot?.articles || staticDailyNews?.articles || [];
+    if (rawArticles.length === 0) return [];
+    return rankNewsForUser(rawArticles, {
+      todayTargetSet,
+      starredSet,
+      activeBookWordSet,
+      lemmaMap,
+      dictCore,
+    });
+  }, [newsSnapshot, staticDailyNews, todayTargetSet, starredSet, activeBookWordSet, lemmaMap, dictCore]);
+
+  // Today's previously generated daily passages stored in IndexedDB
+  const todaySavedDailyPassages = useMemo(() => {
+    return customPassages
+      .filter((p) => p.source === 'ai' && p.dailyDate === todayDateStr)
+      .sort((a, b) => (a.partIndex ?? 0) - (b.partIndex ?? 0) || (b.createdAt || '').localeCompare(a.createdAt || ''));
+  }, [customPassages, todayDateStr]);
+
+  // Split remaining unreviewed today targets into balanced 8-10 word Parts
+  const pendingDailyParts = useMemo(
+    () => buildDailyReadingParts(todayDateStr, dailyPlan.todayAllTargets, 9),
+    [todayDateStr, dailyPlan.todayAllTargets]
+  );
+
+  // Unified Daily Part list: completed saved parts (whose words are no longer in pending queue) + pending parts
+  const dailyPartsList = useMemo(() => {
+    const pendingBySig = new Map(pendingDailyParts.map((p) => [p.signature, p]));
+    const completedSaved = todaySavedDailyPassages.filter(
+      (p) => !p.chunkSignature || !pendingBySig.has(p.chunkSignature)
+    );
+
+    const items: Array<{
+      key: string;
+      displayIndex: number;
+      words: string[];
+      signature: string;
+      cachedPassage: PassageItem | null;
+      isDone: boolean;
+    }> = [];
+
+    for (const p of completedSaved) {
+      items.push({
+        key: p.id,
+        displayIndex: items.length + 1,
+        words: p.targetWords || [],
+        signature: p.chunkSignature || p.id,
+        cachedPassage: p,
+        isDone: true,
+      });
+    }
+
+    for (let i = 0; i < pendingDailyParts.length; i++) {
+      const part = pendingDailyParts[i];
+      const cached =
+        todaySavedDailyPassages.find((p) => p.chunkSignature === part.signature) || null;
+      items.push({
+        key: part.signature,
+        displayIndex: items.length + 1,
+        words: part.words,
+        signature: part.signature,
+        cachedPassage: cached,
+        isDone: false,
+      });
+    }
+
+    return items;
+  }, [todaySavedDailyPassages, pendingDailyParts]);
+
+  // Determine the active passage shown in the reading spread
+  const activePassage: PassageItem | undefined = useMemo(() => {
+    if (ephemeralPassage && ephemeralPassage.id === selectedPassageId) {
+      return ephemeralPassage;
+    }
+    if (selectedPassageId) {
+      const found = allPassages.find((p) => p.id === selectedPassageId);
+      if (found) return found;
+    }
+    if (studioTab === 'daily') {
+      return dailyPartsList[0]?.cachedPassage || todaySavedDailyPassages[0] || undefined;
+    }
+    return allPassages[0];
+  }, [
+    ephemeralPassage,
+    selectedPassageId,
+    allPassages,
+    studioTab,
+    dailyPartsList,
+    todaySavedDailyPassages,
+  ]);
+
+  const generateForDailyPart = useCallback(
+    async (
+      part: { displayIndex: number; words: string[]; signature: string },
+      options: {
+        style?: PassageStyleKind;
+        newsArticle?: RankedNewsArticle;
+        forceNewTopic?: boolean;
+        silentToast?: boolean;
+        reuseId?: string;
+      } = {}
+    ) => {
+      setDailyGenError(null);
+      setGeneratingSignature(part.signature);
+      const nextTopicIdx = options.forceNewTopic
+        ? (dailyTopicIdx + 1) % AI_TOPICS.length
+        : dailyTopicIdx;
+      if (options.forceNewTopic) setDailyTopicIdx(nextTopicIdx);
+
+      const style = options.newsArticle
+        ? 'news-adapt'
+        : options.style || settings.preferredPassageStyle || 'editorial';
+
+      try {
+        const result = await generateContextPassage({
+          targetWords: part.words,
+          topic: options.newsArticle
+            ? options.newsArticle.title
+            : AI_TOPICS[nextTopicIdx],
+          settings,
+          style,
+          newsContext: options.newsArticle
+            ? {
+                title: options.newsArticle.title,
+                sourceName: options.newsArticle.sourceName,
+                summary: options.newsArticle.summary,
+                url: options.newsArticle.url,
+              }
+            : undefined,
+          dailyDate: todayDateStr,
+          partIndex: part.displayIndex - 1,
+          chunkSignature: part.signature,
+          reuseId: options.reuseId,
+          lemmaMap,
+          dictCore,
+          bookWordSet: activeBookWordSet,
+        });
+
+        if (result.quota) setQuotaInfo(result.quota);
+        await addCustomPassage(result.passage, Boolean(options.silentToast));
+        setEphemeralPassage(null);
+        setSelectedPassageId(result.passage.id);
+        setSelectedWordInfo(null);
+        setFullTranslation(null);
+        setIsClozeMode(false);
+        setClozeOverrides(null);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '生成今日短文失败';
+        setDailyGenError(msg);
+        if (!options.silentToast) showToast(msg);
+      } finally {
+        setGeneratingSignature(null);
+      }
+    },
+    [
+      dailyTopicIdx,
+      settings,
+      todayDateStr,
+      lemmaMap,
+      dictCore,
+      activeBookWordSet,
+      addCustomPassage,
+      showToast,
+    ]
+  );
+
+  // Auto-generate Part 1 once on first daily visit ONLY when no daily passage has been created today yet;
+  // Part 2 / Part 3 are strictly triggered on demand by the user to save quota and keep focus.
+  useEffect(() => {
+    if (studioTab !== 'daily') return;
+    if (!cloudProbeDone && !hasByokKey) return;
+    if (!canUseAi) return;
+    if (generatingSignature || dailyGenError) return;
+
+    const firstPending = dailyPartsList.find((p) => !p.isDone);
+    if (!firstPending) return;
+
+    if (firstPending.cachedPassage) {
+      if (!selectedPassageId) {
+        setSelectedPassageId(firstPending.cachedPassage.id);
+      }
+      return;
+    }
+
+    // Never auto-generate Part 2+ after user finishes Part 1 or already generated today
+    if (todaySavedDailyPassages.length > 0) return;
+
+    if (autoTriedSignaturesRef.current.has(firstPending.signature)) return;
+    autoTriedSignaturesRef.current.add(firstPending.signature);
+
+    void generateForDailyPart(firstPending, { silentToast: true });
+  }, [
+    studioTab,
+    cloudProbeDone,
+    hasByokKey,
+    canUseAi,
+    dailyPartsList,
+    todaySavedDailyPassages.length,
+    selectedPassageId,
+    generatingSignature,
+    dailyGenError,
+    generateForDailyPart,
+  ]);
 
   const tokenized = useMemo(() => {
     if (!activePassage) {
@@ -110,23 +401,49 @@ export const ParagraphModePage: React.FC = () => {
         matchedBookWords: [],
       };
     }
+    const targetPool =
+      activePassage.targetWords && activePassage.targetWords.length > 0
+        ? new Set([...dailyPlan.todayAllTargets, ...activePassage.targetWords])
+        : todayTargetSet;
+
     return tokenizePassage(activePassage.content, {
       lemmaMap,
       dictCore,
-      todayTargetSet,
+      todayTargetSet: targetPool,
       bookWordSet: activeBookWordSet,
       progressMap,
       highlightMode: settings.highlightMode,
     });
   }, [
     activePassage,
+    dailyPlan.todayAllTargets,
+    todayTargetSet,
     lemmaMap,
     dictCore,
-    todayTargetSet,
     activeBookWordSet,
     progressMap,
     settings.highlightMode,
   ]);
+
+  const reviewTargetWords = useMemo(() => {
+    if (!activePassage) return [];
+    if (activePassage.targetWords && activePassage.targetWords.length > 0) {
+      return activePassage.targetWords;
+    }
+    if (tokenized.matchedTodayWords.length > 0) {
+      return tokenized.matchedTodayWords.slice(0, 12);
+    }
+    return tokenized.matchedBookWords.slice(0, 10);
+  }, [activePassage, tokenized.matchedTodayWords, tokenized.matchedBookWords]);
+
+  const clozeData = useMemo(() => {
+    if (!activePassage || reviewTargetWords.length < 2) return null;
+    return buildClozeSegments(
+      tokenized.paragraphs,
+      new Set(reviewTargetWords),
+      dictCore
+    );
+  }, [activePassage, tokenized.paragraphs, reviewTargetWords, dictCore]);
 
   const handleCloseInspector = useCallback(() => {
     setSelectedWordInfo(null);
@@ -143,13 +460,23 @@ export const ParagraphModePage: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [selectedWordInfo]);
 
-  const handleSelectPassage = (id: string) => {
+  const selectPassageForReading = useCallback((passage: PassageItem, isEphemeral = false) => {
     stopSpeaking();
     setIsReadingAloud(false);
     setFullTranslation(null);
     setSelectedWordInfo(null);
-    setSelectedPassageId(id);
-  };
+    setIsClozeMode(false);
+    setClozeOverrides(null);
+    if (isEphemeral) {
+      setEphemeralPassage(passage);
+    } else {
+      setEphemeralPassage(null);
+    }
+    setSelectedPassageId(passage.id);
+    setTimeout(() => {
+      readerCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+  }, []);
 
   const handleToggleReadAloud = () => {
     if (!activePassage) return;
@@ -180,244 +507,427 @@ export const ParagraphModePage: React.FC = () => {
     }
   };
 
-  const handleSavePasted = async () => {
-    const content = pasteContent.trim();
-    if (content.length < 20) {
-      showToast('请粘贴至少一句完整英文段落');
-      return;
+  const handleSavePasted = async (title: string, content: string) => {
+    const clean = content.trim();
+    if (clean.length < 20) {
+      throw new Error('请粘贴至少一句完整英文段落');
     }
     const newPassage: PassageItem = {
       id: `pasted-${Date.now()}`,
-      title: pasteTitle.trim() || `自选外刊精读 · ${new Date().toLocaleDateString('zh-CN')}`,
-      topic: '自选外刊/真题',
+      title: title.trim() || `自选外刊精读 · ${new Date().toLocaleDateString('zh-CN')}`,
+      topic: '自选文本',
       difficulty: '自定义语境',
-      readingMinutes: Math.max(1, Math.round(content.split(/\s+/).length / 130)),
-      content,
+      readingMinutes: Math.max(1, Math.round(clean.split(/\s+/).length / 130)),
+      content: clean,
       source: 'pasted',
       createdAt: new Date().toISOString(),
     };
     await addCustomPassage(newPassage);
-    setPasteTitle('');
-    setPasteContent('');
-    setShowPastePanel(false);
-    handleSelectPassage(newPassage.id);
+    selectPassageForReading(newPassage);
   };
 
-  const handleGenerateAiPassage = async () => {
-    setAiError(null);
-    const words =
-      aiSource === 'starred'
-        ? starredQueue.slice(0, 12)
-        : dailyPlan.todayAllTargets.slice(0, 12);
+  const handleImportUrl = async (url: string) => {
+    const extracted = await fetchWebArticleByUrl(url, apiBase);
+    await addCustomPassage(extracted);
+    selectPassageForReading(extracted);
+  };
 
-    setAiGenerating(true);
-    try {
-      const created = await generateContextPassage({
-        targetWords: words,
-        topic: aiTopic,
-        settings,
-      });
-      await addCustomPassage(created);
-      setShowAiPanel(false);
-      handleSelectPassage(created.id);
-    } catch (err) {
-      setAiError(err instanceof Error ? err.message : '生成失败');
-    } finally {
-      setAiGenerating(false);
+  const handleAdaptNewsArticle = async (article: RankedNewsArticle) => {
+    const firstPending = dailyPartsList.find((p) => !p.isDone) || dailyPartsList[0];
+    const targetPart = firstPending || {
+      displayIndex: 1,
+      words: activeBookWordSet.size > 0 ? Array.from(activeBookWordSet).slice(0, 9) : [],
+      signature: `${todayDateStr}::news-${article.id}`,
+      cachedPassage: null,
+    };
+    if (targetPart.words.length === 0) {
+      showToast('当前没有可用于植入的待背词，请先在词书中心选择词书。');
+      return;
     }
+    setStudioTab('daily');
+    await generateForDailyPart(
+      {
+        displayIndex: targetPart.displayIndex,
+        words: targetPart.words,
+        signature: targetPart.signature,
+      },
+      {
+        newsArticle: article,
+        reuseId: firstPending?.cachedPassage?.id,
+      }
+    );
   };
 
-  const handleCompletePassageCheckin = async () => {
-    if (!activePassage) return;
-    await recordPassageCompleted(activePassage.id, activePassage.readingMinutes || 2);
-  };
+  const currentDailyPartIdx = useMemo(() => {
+    if (!activePassage) return -1;
+    return dailyPartsList.findIndex(
+      (p) => p.cachedPassage?.id === activePassage.id || p.signature === activePassage.chunkSignature
+    );
+  }, [dailyPartsList, activePassage]);
 
-  const handleQuickPassWords = async () => {
-    const wordsToPass = tokenized.matchedTodayWords.slice(0, 15);
-    for (const w of wordsToPass) {
-      await reviewWord(w, 'good');
-    }
-    if (activePassage) {
-      await recordPassageCompleted(activePassage.id, activePassage.readingMinutes || 2);
-    }
-    showToast(`已将本段 ${wordsToPass.length} 个目标词记为“语境掌握”并完成打卡！`);
-  };
+  const nextDailyPart =
+    currentDailyPartIdx >= 0 && currentDailyPartIdx + 1 < dailyPartsList.length
+      ? dailyPartsList[currentDailyPartIdx + 1]
+      : null;
+
+  const historyPassages = useMemo(
+    () => customPassages.filter((p) => !(p.source === 'ai' && p.dailyDate === todayDateStr)),
+    [customPassages, todayDateStr]
+  );
 
   return (
     <div className="space-y-5 animate-fade-in">
-      {/* Slim Editorial Issue Strip + Import / AI Generator */}
-      <Card className="p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2 flex-wrap">
+      {/* Studio Track Navigation & Header */}
+      <Card className="p-4 sm:p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 flex-wrap">
             <span className="font-mono-label text-[10.5px] text-[var(--accent-forest)]">
-              READING STUDIO · {allPassages.length} ISSUES
+              CONTEXT READING STUDIO
             </span>
-            <span className="text-xs text-[var(--ink-muted)] hidden sm:inline">
-              · 点击文中任意词即查释义与发音
-            </span>
+            <SegmentedTabs
+              variant="forest"
+              value={studioTab}
+              onChange={(tab) => setStudioTab(tab)}
+              items={[
+                {
+                  id: 'daily',
+                  label: `今日专属精读 (${dailyPartsList.length || 0})`,
+                },
+                {
+                  id: 'news',
+                  label: `每日真实外刊 (${rankedNewsArticles.length})`,
+                },
+                {
+                  id: 'archive',
+                  label: `离线经典 & 历史 (${curatedPassages.length + historyPassages.length})`,
+                },
+              ]}
+            />
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
-            <Button
-              variant="secondary"
-              size="xs"
-              onClick={() => {
-                setShowPastePanel((v) => !v);
-                setShowAiPanel(false);
-              }}
-            >
-              <ClipboardPaste className="w-3.5 h-3.5 text-[var(--accent-forest)]" />
-              粘贴段落
-            </Button>
-            <Button
-              variant="primary"
-              size="xs"
-              onClick={() => {
-                setShowAiPanel((v) => !v);
-                setShowPastePanel(false);
-              }}
-            >
-              <Sparkles className="w-3.5 h-3.5 text-[var(--band-accent)]" />
-              AI 串词生成
-            </Button>
+            {hasByokKey ? (
+              <Badge variant="forest" mono>
+                个人 API 无限制
+              </Badge>
+            ) : cloudHealth?.aiConfigured ? (
+              <Badge variant={quotaInfo && quotaInfo.remaining === 0 ? 'rose' : 'amber'} mono>
+                今日公共 AI 额度 {quotaInfo ? `${quotaInfo.remaining}/${quotaInfo.limit}` : `${cloudHealth.dailyLimit}/${cloudHealth.dailyLimit}`}
+              </Badge>
+            ) : (
+              <Badge variant="neutral" mono>
+                纯静态模式 · 真实外刊可用
+              </Badge>
+            )}
           </div>
         </div>
 
-        {/* Scrollbar-free Numbered Editorial Issue Chips */}
-        <div className="flex items-center gap-2 overflow-x-auto scrollbar-none pb-0.5">
-          {allPassages.map((p, idx) => {
-            const active = p.id === activePassage?.id;
-            const num = String(idx + 1).padStart(2, '0');
-            return (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => handleSelectPassage(p.id)}
-                className={`btn-tactile relative shrink-0 text-left px-3 py-2 rounded-[6px] border text-xs cursor-pointer max-w-[240px] ${
-                  active
-                    ? 'bg-[var(--accent-forest-soft)] border-[var(--accent-forest)] text-[var(--ink-primary)]'
-                    : 'bg-[var(--bg-elevated)] border-[var(--border-hairline)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)]'
-                }`}
-              >
-                <div className="flex items-center gap-1.5 text-[10px] text-[var(--ink-muted)]">
-                  <span className="font-mono font-semibold text-[var(--accent-forest)]">{num}</span>
-                  <span>·</span>
-                  <span className="truncate">
-                    {p.source === 'ai' ? 'AI 定制' : p.source === 'pasted' ? '自选粘贴' : p.topic}
-                  </span>
-                </div>
-                <div className="font-editorial font-medium text-[13px] truncate mt-0.5 text-[var(--ink-primary)]">
-                  {p.title}
-                </div>
-              </button>
-            );
-          })}
-        </div>
+        {/* TRACK 1: Daily Personalized Chunked Passages */}
+        {studioTab === 'daily' && (
+          <div className="space-y-3 pt-1">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-xs text-[var(--ink-secondary)]">
+                  已为你将今日{' '}
+                  <strong className="font-mono text-[var(--accent-forest)] tabular-nums">
+                    {dailyPlan.todayAllTargets.length}
+                  </strong>{' '}
+                  个待背词拆为{' '}
+                  <strong className="font-mono text-[var(--ink-primary)] tabular-nums">
+                    {dailyPartsList.length}
+                  </strong>{' '}
+                  篇专属短文（8–10 词/篇）
+                </span>
+              </div>
 
-        {/* Paste custom article form */}
-        {showPastePanel && (
-          <div className="rounded-[6px] bg-[var(--bg-paper)] border border-[var(--border-strong)] p-4 space-y-3 animate-fade-in">
-            <div className="text-xs font-semibold text-[var(--ink-primary)]">
-              粘贴外刊 / 学术文献 / 英语真题段落（自动识别词形并高亮你词书里的单词）
+              {/* Prose Style Selector */}
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="text-[11px] text-[var(--ink-muted)]">体裁：</span>
+                {(['editorial', 'story', 'science'] as const).map((st) => {
+                  const active = settings.preferredPassageStyle === st;
+                  return (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={() => void updateSettings({ preferredPassageStyle: st })}
+                      className={`btn-tactile px-2 py-1 rounded-[5px] border text-[11px] cursor-pointer ${
+                        active
+                          ? 'bg-[var(--accent-forest-soft)] border-[var(--accent-forest)] text-[var(--accent-forest)] font-medium'
+                          : 'bg-[var(--bg-elevated)] border-[var(--border-hairline)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)]'
+                      }`}
+                    >
+                      {PASSAGE_STYLES[st].shortLabel}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-            <Input
-              type="text"
-              value={pasteTitle}
-              onChange={(e) => setPasteTitle(e.target.value)}
-              placeholder="标题（可选，如 The Economist · AI & Work）"
-            />
-            <Textarea
-              rows={5}
-              value={pasteContent}
-              onChange={(e) => setPasteContent(e.target.value)}
-              placeholder="在此粘贴英文文章或段落..."
-              className="font-editorial text-sm"
-            />
-            <div className="flex justify-end gap-2">
-              <Button variant="ghost" size="xs" onClick={() => setShowPastePanel(false)}>
-                取消
-              </Button>
-              <Button variant="primary" size="xs" onClick={handleSavePasted}>
-                导入并开始精读
-              </Button>
-            </div>
+
+            {dailyPartsList.length > 0 ? (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                {dailyPartsList.map((part) => {
+                  const isActive =
+                    Boolean(part.cachedPassage && activePassage?.id === part.cachedPassage.id) ||
+                    (activePassage?.chunkSignature === part.signature && Boolean(part.signature));
+                  const isGeneratingThis = generatingSignature === part.signature;
+                  const coveredCount = part.cachedPassage?.coveredWords?.length ?? part.words.length;
+
+                  return (
+                    <div
+                      key={part.key}
+                      className={`rounded-[6px] border p-3 flex flex-col justify-between gap-2.5 transition-colors ${
+                        isActive
+                          ? 'bg-[var(--accent-forest-soft)]/55 border-[var(--accent-forest)]'
+                          : 'bg-[var(--bg-elevated)] border-[var(--border-hairline)] hover:border-[var(--border-strong)]'
+                      }`}
+                    >
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="font-mono text-[11px] font-semibold text-[var(--accent-forest)]">
+                            PART {String(part.displayIndex).padStart(2, '0')} · {part.words.length} 词
+                          </span>
+                          {part.isDone ? (
+                            <Badge variant="forest" mono>
+                              已打卡
+                            </Badge>
+                          ) : part.cachedPassage ? (
+                            <Badge variant="neutral" mono>
+                              已生成 {coveredCount}/{part.words.length}
+                            </Badge>
+                          ) : (
+                            <Badge variant="amber" mono>
+                              {isGeneratingThis ? '生成中…' : '待生成'}
+                            </Badge>
+                          )}
+                        </div>
+
+                        {part.cachedPassage && (
+                          <div className="font-editorial text-[13.5px] font-medium text-[var(--ink-primary)] line-clamp-1">
+                            {part.cachedPassage.title}
+                          </div>
+                        )}
+
+                        <div className="flex flex-wrap gap-1">
+                          {part.words.map((w) => (
+                            <button
+                              key={w}
+                              type="button"
+                              onClick={() =>
+                                setSelectedWordInfo({ lemma: w, raw: w, sentence: '' })
+                              }
+                              className="text-[11px] px-1.5 py-0.5 rounded-[4px] bg-[var(--bg-paper)] border border-[var(--border-hairline)] text-[var(--ink-secondary)] hover:border-[var(--accent-forest)] hover:text-[var(--accent-forest)] cursor-pointer"
+                            >
+                              {w}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 pt-1">
+                        {part.cachedPassage ? (
+                          <>
+                            <Button
+                              variant={isActive ? 'primary' : 'secondary'}
+                              size="xs"
+                              className="flex-1"
+                              onClick={() => selectPassageForReading(part.cachedPassage!)}
+                            >
+                              {isActive ? '正在阅读' : '打开阅读'}
+                            </Button>
+                            <Button
+                              variant="subtle"
+                              size="xs"
+                              disabled={Boolean(generatingSignature) || !canUseAi}
+                              title="换一个话题或当前体裁重新生成此篇"
+                              onClick={() =>
+                                void generateForDailyPart(part, {
+                                  forceNewTopic: true,
+                                  reuseId: part.cachedPassage?.id,
+                                })
+                              }
+                            >
+                              <RefreshCw className={`w-3 h-3 ${isGeneratingThis ? 'animate-spin' : ''}`} />
+                              换一篇
+                            </Button>
+                          </>
+                        ) : (
+                          <Button
+                            variant="primary"
+                            size="xs"
+                            className="w-full"
+                            disabled={Boolean(generatingSignature) || !canUseAi}
+                            onClick={() => void generateForDailyPart(part)}
+                          >
+                            <Sparkles className="w-3.5 h-3.5 text-[var(--band-accent)]" />
+                            {isGeneratingThis
+                              ? 'AI 正在编织本篇…'
+                              : canUseAi
+                                ? `生成 Part ${part.displayIndex} 专属短文`
+                                : '需连接云端 AI 或个人 Key'}
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="rounded-[6px] bg-[var(--accent-forest-soft)]/50 border border-[var(--accent-forest)]/25 p-4 text-xs text-[var(--accent-forest)] flex items-center justify-between gap-3 flex-wrap">
+                <span>
+                  太棒了！今日待背队列已全部完成 🎉 你可以前往「每日真实外刊」泛读新鲜外刊，或在「词书中心」调整每日词量。
+                </span>
+                <Button variant="primary" size="xs" onClick={() => setStudioTab('news')}>
+                  <Newspaper className="w-3.5 h-3.5" />
+                  逛逛今日外刊
+                </Button>
+              </div>
+            )}
+
+            {/* Onboarding / Error Hint when AI is unavailable or fails */}
+            {!canUseAi && cloudProbeDone && (
+              <div className="rounded-[6px] bg-[var(--bg-paper)] border border-[var(--accent-amber-border)] p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 text-xs">
+                <div className="space-y-0.5 text-[var(--ink-secondary)]">
+                  <div className="font-semibold text-[var(--ink-primary)]">
+                    提示：当前页面尚未连接公共 AI 后端，也未配置个人 API Key
+                  </div>
+                  <div>
+                    你现在就可以直接点击上方单词标签查词，或切换到「每日真实外刊」按你的词表推荐精读真外刊；若要开启每日 AI 专属填词短文，可在「设置同步」填入免费 Gemini Key 或连接 Vercel/Worker 服务地址。
+                  </div>
+                </div>
+                <Button
+                  variant="secondary"
+                  size="xs"
+                  onClick={() => setStudioTab('news')}
+                  className="shrink-0"
+                >
+                  <Newspaper className="w-3.5 h-3.5" />
+                  前往每日真实外刊
+                </Button>
+              </div>
+            )}
+
+            {dailyGenError && (
+              <div className="rounded-[6px] bg-[var(--accent-rose-bg)]/55 border border-[var(--accent-rose)] px-3.5 py-2.5 text-xs text-[var(--accent-rose-ink)] flex items-center justify-between gap-2 flex-wrap">
+                <span>{dailyGenError}</span>
+                <Button
+                  variant="subtle"
+                  size="xs"
+                  onClick={() => {
+                    const target = dailyPartsList[0];
+                    if (target) void generateForDailyPart(target);
+                  }}
+                >
+                  重试
+                </Button>
+              </div>
+            )}
           </div>
         )}
 
-        {/* AI passage generator form */}
-        {showAiPanel && (
-          <div className="rounded-[6px] bg-[var(--bg-paper)] border border-[var(--border-strong)] p-4 space-y-3 animate-fade-in">
-            <div className="flex items-center justify-between flex-wrap gap-2">
-              <span className="text-xs font-semibold text-[var(--ink-primary)]">
-                将你的待背词一键编织成外刊思辨风格英文短文（使用你自己的 API Key）
-              </span>
-              {!settings.llmApiKey && (
-                <span className="text-[11px] text-[var(--accent-amber)]">
-                  尚未配置 API Key，请先在「设置」中填写（兼容 Gemini / DeepSeek / OpenAI）
-                </span>
-              )}
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <label className="text-[11px] text-[var(--ink-muted)] block">选词来源</label>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setAiSource('today')}
-                    className={`btn-tactile flex-1 text-xs py-1.5 rounded-[6px] border cursor-pointer ${
-                      aiSource === 'today'
-                        ? 'bg-[var(--accent-forest-soft)] border-[var(--accent-forest)] text-[var(--accent-forest)] font-medium'
-                        : 'border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)]'
-                    }`}
-                  >
-                    今日待背词（取前 12 词）
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setAiSource('starred')}
-                    className={`btn-tactile flex-1 text-xs py-1.5 rounded-[6px] border cursor-pointer ${
-                      aiSource === 'starred'
-                        ? 'bg-[var(--accent-rose-bg)] border-[var(--accent-rose)] text-[var(--accent-rose-ink)] font-medium'
-                        : 'border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)]'
-                    }`}
-                  >
-                    重点单词本（{starredQueue.length} 词）
-                  </button>
+        {/* TRACK 2: Daily Real English News Rail */}
+        {studioTab === 'news' && (
+          <DailyNewsRail
+            snapshot={newsSnapshot}
+            rankedArticles={rankedNewsArticles}
+            loading={loadingNews}
+            sourceMode={newsSourceMode}
+            hasDailyTargets={dailyPlan.todayAllTargets.length > 0 || activeBookWordSet.size > 0}
+            canUseAi={canUseAi}
+            canFetchUrl={canFetchUrl}
+            onRefreshNews={() => void refreshNews(true)}
+            onReadArticle={(article) => {
+              const p = newsArticleToPassage(article);
+              selectPassageForReading(p, true);
+            }}
+            onAdaptArticleWithTodayWords={(article) => void handleAdaptNewsArticle(article)}
+            onImportUrl={handleImportUrl}
+            onSavePasted={handleSavePasted}
+          />
+        )}
+
+        {/* TRACK 3: Offline Classic 12 + Saved History */}
+        {studioTab === 'archive' && (
+          <div className="space-y-3 pt-1">
+            {historyPassages.length > 0 && (
+              <div className="space-y-2">
+                <div className="font-mono-label text-[10px] text-[var(--accent-forest)]">
+                  SAVED & CUSTOM PASSAGES · {historyPassages.length} 篇
+                </div>
+                <div className="flex items-center gap-2 overflow-x-auto scrollbar-none pb-1">
+                  {historyPassages.map((p) => {
+                    const active = activePassage?.id === p.id;
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => selectPassageForReading(p)}
+                        className={`btn-tactile shrink-0 text-left px-3 py-2 rounded-[6px] border text-xs cursor-pointer max-w-[240px] ${
+                          active
+                            ? 'bg-[var(--accent-forest-soft)] border-[var(--accent-forest)] text-[var(--ink-primary)]'
+                            : 'bg-[var(--bg-elevated)] border-[var(--border-hairline)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)]'
+                        }`}
+                      >
+                        <div className="flex items-center gap-1.5 text-[10px] text-[var(--ink-muted)]">
+                          <span>
+                            {p.source === 'url'
+                              ? '网页抓取'
+                              : p.source === 'pasted'
+                                ? '自选粘贴'
+                                : 'AI 往期'}
+                          </span>
+                          {p.dailyDate && <span>· {p.dailyDate}</span>}
+                        </div>
+                        <div className="font-editorial font-medium text-[13px] truncate mt-0.5 text-[var(--ink-primary)]">
+                          {p.title}
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
+            )}
 
-              <div className="space-y-1">
-                <label className="text-[11px] text-[var(--ink-muted)] block">短文话题方向</label>
-                <Select value={aiTopic} onChange={(e) => setAiTopic(e.target.value)}>
-                  {AI_TOPICS.map((t) => (
-                    <option key={t} value={t}>
-                      {t}
-                    </option>
-                  ))}
-                </Select>
+            <div className="space-y-2">
+              <div className="font-mono-label text-[10px] text-[var(--ink-muted)] flex items-center gap-1.5">
+                <Archive className="w-3.5 h-3.5" />
+                OFFLINE CLASSICS · 原置离线精选 ({curatedPassages.length} 篇离线可用)
               </div>
-            </div>
-            {aiError && <p className="text-xs text-[var(--accent-rose-ink)]">{aiError}</p>}
-            <div className="flex justify-end gap-2">
-              <Button variant="ghost" size="xs" onClick={() => setShowAiPanel(false)}>
-                收起
-              </Button>
-              <Button
-                variant="primary"
-                size="xs"
-                disabled={aiGenerating}
-                onClick={handleGenerateAiPassage}
-              >
-                {aiGenerating ? '正在编织专属短文…' : '立即生成短文'}
-              </Button>
+              <div className="flex items-center gap-2 overflow-x-auto scrollbar-none pb-1">
+                {curatedPassages.map((p, idx) => {
+                  const active = activePassage?.id === p.id;
+                  const num = String(idx + 1).padStart(2, '0');
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => selectPassageForReading(p)}
+                      className={`btn-tactile shrink-0 text-left px-3 py-2 rounded-[6px] border text-xs cursor-pointer max-w-[235px] ${
+                        active
+                          ? 'bg-[var(--accent-forest-soft)] border-[var(--accent-forest)] text-[var(--ink-primary)]'
+                          : 'bg-[var(--bg-elevated)] border-[var(--border-hairline)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)]'
+                      }`}
+                    >
+                      <div className="flex items-center gap-1.5 text-[10px] text-[var(--ink-muted)]">
+                        <span className="font-mono font-semibold text-[var(--accent-forest)]">{num}</span>
+                        <span>·</span>
+                        <span className="truncate">{p.topic}</span>
+                      </div>
+                      <div className="font-editorial font-medium text-[13px] truncate mt-0.5 text-[var(--ink-primary)]">
+                        {p.title}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
         )}
       </Card>
 
       {/* Main Workspace: Full-width Focused Reading, or Split with Dismissible Dictionary Panel */}
-      {activePassage && (
+      {activePassage ? (
         <div
+          ref={readerCardRef}
           className={
             selectedWordInfo
               ? 'grid grid-cols-1 lg:grid-cols-12 gap-5 items-start'
@@ -434,9 +944,29 @@ export const ParagraphModePage: React.FC = () => {
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div className="flex items-center gap-2 flex-wrap">
                   <Badge variant="forest" mono>
-                    ISSUE {String(activePassageIndex + 1).padStart(2, '0')}
+                    {activePassage.source === 'ai'
+                      ? activePassage.partIndex !== undefined
+                        ? `DAILY PART ${String(activePassage.partIndex + 1).padStart(2, '0')}`
+                        : 'AI CONTEXT'
+                      : activePassage.source === 'news'
+                        ? activePassage.sourceName || 'REAL NEWS'
+                        : activePassage.source === 'url'
+                          ? 'WEB ARTICLE'
+                          : 'CLASSIC ISSUE'}
                   </Badge>
                   <Badge variant="neutral">{activePassage.topic}</Badge>
+                  {activePassage.coveredWords && activePassage.targetWords && (
+                    <Badge
+                      variant={
+                        activePassage.coveredWords.length === activePassage.targetWords.length
+                          ? 'forest'
+                          : 'amber'
+                      }
+                      mono
+                    >
+                      覆盖 {activePassage.coveredWords.length}/{activePassage.targetWords.length} 目标词
+                    </Badge>
+                  )}
                   <span className="font-mono text-[11px] text-[var(--ink-muted)] tabular-nums">
                     {tokenized.matchedBookWords.length} SYLLABUS · {tokenized.matchedTodayWords.length} TARGETS
                   </span>
@@ -444,12 +974,22 @@ export const ParagraphModePage: React.FC = () => {
 
                 <div className="flex items-center gap-2.5">
                   <span className="font-mono-label text-[10px] text-[var(--ink-muted)] hidden sm:inline">
-                    READING TIME: {activePassage.readingMinutes || 3} MIN
+                    {activePassage.readingMinutes || 2} MIN
                   </span>
-                  {activePassage.source !== 'curated' && (
+                  {activePassage.sourceUrl && (
+                    <a
+                      href={activePassage.sourceUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-xs text-[var(--ink-muted)] hover:text-[var(--accent-forest)]"
+                    >
+                      原文出处 <ExternalLink className="w-3 h-3" />
+                    </a>
+                  )}
+                  {activePassage.source !== 'curated' && activePassage.source !== 'news' && (
                     <button
                       type="button"
-                      onClick={() => removeCustomPassage(activePassage.id)}
+                      onClick={() => void removeCustomPassage(activePassage.id)}
                       className="btn-tactile inline-flex items-center gap-1 text-xs text-[var(--ink-muted)] hover:text-[var(--accent-rose-ink)] cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" /> 删除
@@ -461,6 +1001,36 @@ export const ParagraphModePage: React.FC = () => {
               <h1 className="font-editorial text-2xl sm:text-[34px] font-medium text-[var(--ink-primary)] leading-[1.2] tracking-tight">
                 {activePassage.title}
               </h1>
+
+              {/* Target Words Quick Check Strip for AI Daily Passages */}
+              {activePassage.targetWords && activePassage.targetWords.length > 0 && (
+                <div className="flex items-center gap-1.5 flex-wrap rounded-[6px] bg-[var(--bg-paper)]/75 border border-[var(--border-hairline)] px-3 py-2">
+                  <span className="text-[11px] text-[var(--ink-muted)] mr-1">本篇编织目标词：</span>
+                  {activePassage.targetWords.map((w) => {
+                    const isCovered = !activePassage.missingWords?.includes(w);
+                    const isReviewed = (progressMap[w]?.reviewCount ?? 0) > 0;
+                    return (
+                      <button
+                        key={w}
+                        type="button"
+                        onClick={() =>
+                          setSelectedWordInfo({ lemma: w, raw: w, sentence: '' })
+                        }
+                        className={`inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-[4px] border cursor-pointer ${
+                          isReviewed
+                            ? 'bg-[var(--accent-forest-soft)] border-[var(--accent-forest)]/40 text-[var(--accent-forest)]'
+                            : isCovered
+                              ? 'bg-[var(--accent-amber-bg)]/65 border-[var(--accent-amber-border)] text-[var(--ink-primary)]'
+                              : 'bg-[var(--accent-rose-bg)] border-[var(--accent-rose)] text-[var(--accent-rose-ink)]'
+                        }`}
+                      >
+                        {isReviewed && <CheckCircle2 className="w-3 h-3" />}
+                        <span>{w}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
 
               {/* Reading Controls */}
               <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
@@ -510,6 +1080,17 @@ export const ParagraphModePage: React.FC = () => {
                     {translatingFull ? '翻译中…' : fullTranslation ? '隐藏译文' : '全段翻译'}
                   </Button>
 
+                  {clozeData && clozeData.blanks.length >= 2 && (
+                    <Button
+                      variant={isClozeMode ? 'primary' : 'secondary'}
+                      size="xs"
+                      onClick={() => setIsClozeMode((v) => !v)}
+                    >
+                      <Puzzle className="w-3.5 h-3.5 text-[var(--accent-amber)]" />
+                      {isClozeMode ? '退出挖空自测' : '原段挖空自测'}
+                    </Button>
+                  )}
+
                   {selectedWordInfo && (
                     <Button
                       variant="subtle"
@@ -528,7 +1109,7 @@ export const ParagraphModePage: React.FC = () => {
             <EditorialRule />
 
             {/* Color Legend + Helpful Guidance when today-only mode has 0 hits */}
-            {settings.highlightMode !== 'clean' && (
+            {!isClozeMode && settings.highlightMode !== 'clean' && (
               <div className="space-y-2">
                 <div className="flex items-center gap-4 flex-wrap text-[11px] text-[var(--ink-muted)]">
                   {settings.highlightMode === 'all-books' && (
@@ -571,53 +1152,66 @@ export const ParagraphModePage: React.FC = () => {
               </div>
             )}
 
-            {/* Editorial English Body Text */}
-            <div className="font-editorial text-[18.5px] sm:text-[19.5px] leading-[1.9] text-[var(--ink-primary)] space-y-5 max-w-[68ch]">
-              {tokenized.paragraphs.map((tokens, pIdx) => (
-                <p key={pIdx} className="m-0">
-                  {tokens.map((tok, tIdx) => {
-                    if (!tok.isWord) return <React.Fragment key={tIdx}>{tok.raw}</React.Fragment>;
-                    const isSelected = selectedWordInfo?.lemma === tok.lemma;
-                    const highlightCls =
-                      tok.highlight === 'today-target'
-                        ? 'vocab-token-today'
-                        : tok.highlight === 'starred'
-                          ? 'vocab-token-starred'
-                          : tok.highlight === 'in-books'
-                            ? 'vocab-token-inbooks'
-                            : '';
+            {/* Editorial Prose OR Interactive Cloze Practice */}
+            {isClozeMode && clozeData ? (
+              <ClozePracticeView
+                cloze={clozeData}
+                onFinishCloze={(resultGrades) => {
+                  setClozeOverrides(resultGrades);
+                }}
+                onExitCloze={() => setIsClozeMode(false)}
+              />
+            ) : (
+              <div className="font-editorial text-[18.5px] sm:text-[19.5px] leading-[1.9] text-[var(--ink-primary)] space-y-5 max-w-[68ch]">
+                {tokenized.paragraphs.map((tokens, pIdx) => (
+                  <p key={pIdx} className="m-0">
+                    {tokens.map((tok, tIdx) => {
+                      if (!tok.isWord) return <React.Fragment key={tIdx}>{tok.raw}</React.Fragment>;
+                      const isSelected = selectedWordInfo?.lemma === tok.lemma;
+                      const highlightCls =
+                        tok.highlight === 'today-target'
+                          ? 'vocab-token-today'
+                          : tok.highlight === 'starred'
+                            ? 'vocab-token-starred'
+                            : tok.highlight === 'in-books'
+                              ? 'vocab-token-inbooks'
+                              : '';
 
-                    const handleActivateWord = () => {
-                      if (selectedWordInfo?.lemma === tok.lemma && selectedWordInfo?.raw === tok.raw) {
-                        setSelectedWordInfo(null);
-                        return;
-                      }
-                      const sentence = tokenized.sentences[tok.sentenceIndex] || '';
-                      setSelectedWordInfo({ lemma: tok.lemma, raw: tok.raw, sentence });
-                      speakWord(tok.lemma, settings.preferredAccent);
-                    };
+                      const handleActivateWord = () => {
+                        if (
+                          selectedWordInfo?.lemma === tok.lemma &&
+                          selectedWordInfo?.raw === tok.raw
+                        ) {
+                          setSelectedWordInfo(null);
+                          return;
+                        }
+                        const sentence = tokenized.sentences[tok.sentenceIndex] || '';
+                        setSelectedWordInfo({ lemma: tok.lemma, raw: tok.raw, sentence });
+                        speakWord(tok.lemma, settings.preferredAccent);
+                      };
 
-                    return (
-                      <span
-                        key={tIdx}
-                        role="button"
-                        tabIndex={0}
-                        onClick={handleActivateWord}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            handleActivateWord();
-                          }
-                        }}
-                        className={`vocab-token ${highlightCls} ${isSelected ? 'vocab-token-selected' : ''}`}
-                      >
-                        {tok.raw}
-                      </span>
-                    );
-                  })}
-                </p>
-              ))}
-            </div>
+                      return (
+                        <span
+                          key={tIdx}
+                          role="button"
+                          tabIndex={0}
+                          onClick={handleActivateWord}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              handleActivateWord();
+                            }
+                          }}
+                          className={`vocab-token ${highlightCls} ${isSelected ? 'vocab-token-selected' : ''}`}
+                        >
+                          {tok.raw}
+                        </span>
+                      );
+                    })}
+                  </p>
+                ))}
+              </div>
+            )}
 
             {/* Optional Full Google Translation */}
             {fullTranslation && (
@@ -631,7 +1225,7 @@ export const ParagraphModePage: React.FC = () => {
               </div>
             )}
 
-            {/* Discussion Prompt (Pull-Quote Style) */}
+            {/* Discussion Prompt */}
             {activePassage.prompt && (
               <div className="rounded-r-[6px] bg-[var(--accent-forest-soft)]/50 border-l-2 border-[var(--accent-forest)] px-4 py-3.5 space-y-1.5">
                 <div className="text-xs font-semibold text-[var(--accent-forest)] flex items-center gap-1.5">
@@ -646,26 +1240,44 @@ export const ParagraphModePage: React.FC = () => {
 
             <EditorialRule />
 
-            {/* End-of-passage Vocabulary Check-in Footer */}
-            <footer className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-              <div className="text-xs text-[var(--ink-secondary)] flex items-center gap-1.5">
-                <Eye className="w-4 h-4 text-[var(--accent-forest)] shrink-0" />
-                <span>
-                  读完本段后可一键打卡，或将本段命中的 {tokenized.matchedTodayWords.length} 个今日目标词批量验收
-                </span>
-              </div>
-              <div className="flex items-center gap-2 flex-wrap">
-                {tokenized.matchedTodayWords.length > 0 && (
-                  <Button variant="primary" size="sm" onClick={handleQuickPassWords}>
-                    <CheckCircle2 className="w-4 h-4" />
-                    验收本段 {tokenized.matchedTodayWords.length} 个目标词并打卡
-                  </Button>
-                )}
-                <Button variant="secondary" size="sm" onClick={handleCompletePassageCheckin}>
-                  仅记录本篇精读打卡
-                </Button>
-              </div>
-            </footer>
+            {/* Dual-mode Post-reading Closure: Per-word Quick Grade Bar + Optional Cloze */}
+            <PassageReviewPanel
+              passageId={activePassage.id}
+              words={reviewTargetWords}
+              isNewsPassage={activePassage.source === 'news' || activePassage.source === 'url'}
+              clozeOverrides={clozeOverrides}
+              progressMap={progressMap}
+              dictCore={dictCore}
+              readingMinutes={activePassage.readingMinutes || 2}
+              hasNextPart={Boolean(nextDailyPart)}
+              nextPartLabel={
+                nextDailyPart ? `Part ${nextDailyPart.displayIndex}` : undefined
+              }
+              onInspectWord={(w) => setSelectedWordInfo({ lemma: w, raw: w, sentence: '' })}
+              onToggleStar={(w) => void toggleStarWord(w, '', activePassage.id)}
+              onOpenCloze={
+                clozeData && clozeData.blanks.length >= 2
+                  ? () => setIsClozeMode(true)
+                  : undefined
+              }
+              onSubmitBatch={async (entries) => {
+                await batchReviewWords(
+                  entries,
+                  activePassage.id,
+                  activePassage.readingMinutes || 2
+                );
+              }}
+              onGoNextPart={() => {
+                if (!nextDailyPart) return;
+                if (nextDailyPart.cachedPassage) {
+                  selectPassageForReading(nextDailyPart.cachedPassage);
+                } else if (canUseAi) {
+                  void generateForDailyPart(nextDailyPart);
+                } else {
+                  setStudioTab('daily');
+                }
+              }}
+            />
           </Card>
 
           {/* Desktop / iPad Landscape Dismissible & Independently Scrollable Dictionary Inspector */}
@@ -681,6 +1293,38 @@ export const ParagraphModePage: React.FC = () => {
             </aside>
           )}
         </div>
+      ) : (
+        <Card className="p-6 sm:p-8 text-center space-y-3 max-w-3xl mx-auto">
+          <div className="w-10 h-10 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] mx-auto flex items-center justify-center text-[var(--accent-forest)]">
+            {generatingSignature ? (
+              <RefreshCw className="w-5 h-5 animate-spin" />
+            ) : (
+              <Settings2 className="w-5 h-5" />
+            )}
+          </div>
+          <h3 className="font-editorial text-xl font-medium text-[var(--ink-primary)]">
+            {generatingSignature
+              ? '正在把今天的专属待背词编织进英文短文…'
+              : '点击「每日真实外刊」或配置 AI 密钥开始今日语境阅读'}
+          </h3>
+          <p className="text-xs text-[var(--ink-secondary)] max-w-lg mx-auto leading-relaxed">
+            {generatingSignature
+              ? '正在自动核验目标词覆盖率与自然度，请稍候数秒。'
+              : '系统已为你拆分好今日待背词；配置云端公共 AI 服务或个人免费 Gemini Key 后可自动生成千人千面短文，也可以直接阅读上方「每日真实外刊」。'}
+          </p>
+          {!generatingSignature && (
+            <div className="flex items-center justify-center gap-2 pt-1 flex-wrap">
+              <Button variant="primary" size="sm" onClick={() => setStudioTab('news')}>
+                <Newspaper className="w-4 h-4" />
+                浏览每日真实外刊 ({rankedNewsArticles.length})
+              </Button>
+              <Button variant="secondary" size="sm" onClick={() => setStudioTab('archive')}>
+                <Eye className="w-4 h-4" />
+                浏览离线经典 (12)
+              </Button>
+            </div>
+          )}
+        </Card>
       )}
 
       {/* Mobile / Portrait iPad Bottom Drawer when a word is tapped on screens < 1024px */}

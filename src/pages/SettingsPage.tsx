@@ -19,7 +19,11 @@ import {
   SegmentedTabs,
 } from '../components/ui';
 import { useVocab } from '../context/VocabContext';
-import { callLlmText, fetchAvailableModels } from '../core/aiPassageGenerator';
+import {
+  callLlmText,
+  fetchAvailableModels,
+  probeCloudApiHealth,
+} from '../core/aiPassageGenerator';
 import { parseLocalDictionaryFile } from '../core/mdxImporter';
 
 export const SettingsPage: React.FC = () => {
@@ -47,6 +51,8 @@ export const SettingsPage: React.FC = () => {
   const [llmTestResult, setLlmTestResult] = useState<{ ok: boolean; msg: string } | null>(null);
   const [fetchingModels, setFetchingModels] = useState(false);
   const [availableModels, setAvailableModels] = useState<string[]>([]);
+  const [cloudTesting, setCloudTesting] = useState(false);
+  const [cloudTestResult, setCloudTestResult] = useState<{ ok: boolean; msg: string } | null>(null);
 
   const LLM_PRESETS = [
     {
@@ -124,6 +130,33 @@ export const SettingsPage: React.FC = () => {
       });
     } finally {
       setFetchingModels(false);
+    }
+  };
+
+  const handleTestCloudService = async () => {
+    setCloudTesting(true);
+    setCloudTestResult(null);
+    try {
+      const health = await probeCloudApiHealth(settings);
+      if (!health || !health.ok) {
+        setCloudTestResult({
+          ok: false,
+          msg: '无法连接到云端服务地址（请确认已按 Vercel / Cloudflare Workers 指引部署，或检查跨域域名配置）。',
+        });
+      } else if (!health.aiConfigured) {
+        setCloudTestResult({
+          ok: true,
+          msg: '已连上网页抓取与实时外刊服务，但站长尚未设置公共 LLM_API_KEY（可填个人 Key 使用 AI）。',
+        });
+      } else {
+        const rem = health.quota ? `${health.quota.remaining}/${health.quota.limit}` : `${health.dailyLimit}/${health.dailyLimit}`;
+        setCloudTestResult({
+          ok: true,
+          msg: `云端服务就绪！公共 AI 今日剩余额度 ${rem}，且已支持任意网页抓取。`,
+        });
+      }
+    } finally {
+      setCloudTesting(false);
     }
   };
 
@@ -596,6 +629,51 @@ export const SettingsPage: React.FC = () => {
               </div>
             </div>
           )}
+
+          <EditorialRule />
+
+          <div className="space-y-2.5">
+            <div className="space-y-0.5">
+              <div className="text-xs font-semibold text-[var(--ink-primary)] flex items-center gap-1.5">
+                <Globe className="w-3.5 h-3.5 text-[var(--accent-forest)]" />
+                云端语境服务地址（可选 · Vercel / Cloudflare Workers）
+              </div>
+              <p className="text-[11px] text-[var(--ink-muted)] leading-relaxed">
+                用于免配个人 Key 的「每日公共 AI 短文（限流）」与「任意英文网页 URL 正文抓取」。若网站部署在 Vercel 可留空自动走同域；若部署在 GitHub Pages，可填入你部署的 Vercel 或 Workers 域名。如上方已填写个人 API Key，将优先直连且不限次数。
+              </p>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2">
+              <Input
+                type="url"
+                value={settings.cloudApiBaseUrl}
+                onChange={(e) => {
+                  setCloudTestResult(null);
+                  void updateSettings({ cloudApiBaseUrl: e.target.value });
+                }}
+                placeholder="例如 https://your-lexicontext.vercel.app（同域托管留空即可）"
+                className="flex-1"
+              />
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={cloudTesting}
+                onClick={handleTestCloudService}
+              >
+                {cloudTesting ? '检测中…' : '检测服务状态'}
+              </Button>
+            </div>
+
+            {cloudTestResult && (
+              <p
+                className={`text-xs ${
+                  cloudTestResult.ok ? 'text-[var(--accent-forest)]' : 'text-[var(--accent-rose-ink)]'
+                }`}
+              >
+                {cloudTestResult.msg}
+              </p>
+            )}
+          </div>
         </div>
       </Card>
     </div>
