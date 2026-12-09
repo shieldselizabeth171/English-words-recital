@@ -57,7 +57,7 @@ export function getDefaultSettings(): UserSettings {
     gistToken: '',
     gistId: '',
     autoSync: false,
-    llmBaseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    llmBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
     llmApiKey: '',
     llmModel: 'gemini-2.5-flash',
     translateEndpoint: '',

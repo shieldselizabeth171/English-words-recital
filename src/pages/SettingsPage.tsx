@@ -11,6 +11,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { useVocab } from '../context/VocabContext';
+import { callLlmText } from '../core/aiPassageGenerator';
 import { parseLocalDictionaryFile } from '../core/mdxImporter';
 
 export const SettingsPage: React.FC = () => {
@@ -40,7 +41,7 @@ export const SettingsPage: React.FC = () => {
   const LLM_PRESETS = [
     {
       label: 'Google Gemini（免费额度推荐）',
-      baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+      baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
       model: 'gemini-2.5-flash',
     },
     {
@@ -57,7 +58,7 @@ export const SettingsPage: React.FC = () => {
 
   const handleTestLlm = async () => {
     const apiKey = settings.llmApiKey.trim();
-    const baseUrl = (settings.llmBaseUrl || '').trim().replace(/\/$/, '');
+    const baseUrl = (settings.llmBaseUrl || '').trim();
     const model = (settings.llmModel || '').trim();
     if (!apiKey || !baseUrl || !model) {
       setLlmTestResult({ ok: false, msg: '请先选择预设并粘贴你的 API Key。' });
@@ -66,22 +67,13 @@ export const SettingsPage: React.FC = () => {
     setLlmTesting(true);
     setLlmTestResult(null);
     try {
-      const res = await fetch(`${baseUrl}/chat/completions`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify({
-          model,
-          max_tokens: 16,
-          messages: [{ role: 'user', content: 'Reply OK' }],
-        }),
+      await callLlmText({
+        baseUrl,
+        apiKey,
+        model,
+        userPrompt: 'Reply OK',
+        maxTokens: 16,
       });
-      if (!res.ok) {
-        const err = await res.text().catch(() => '');
-        throw new Error(`HTTP ${res.status}：${err.slice(0, 120) || '请检查 Key 或模型名'}`);
-      }
       setLlmTestResult({ ok: true, msg: '连接成功！现在可以去「段落语境」一键生成专属短文了。' });
     } catch (err) {
       setLlmTestResult({
@@ -481,7 +473,7 @@ export const SettingsPage: React.FC = () => {
                 type="url"
                 value={settings.llmBaseUrl}
                 onChange={(e) => updateSettings({ llmBaseUrl: e.target.value })}
-                placeholder="https://generativelanguage.googleapis.com/v1beta/openai"
+                placeholder="https://generativelanguage.googleapis.com/v1beta"
                 className="w-full text-xs px-3 py-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-paper)] text-[var(--ink-primary)]"
               />
             </div>
@@ -501,7 +493,7 @@ export const SettingsPage: React.FC = () => {
                 type="password"
                 value={settings.llmApiKey}
                 onChange={(e) => updateSettings({ llmApiKey: e.target.value })}
-                placeholder="AIza... 或 sk-..."
+                placeholder="AQ.... 或 sk-..."
                 className="w-full text-xs px-3 py-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-paper)] text-[var(--ink-primary)]"
               />
             </div>
