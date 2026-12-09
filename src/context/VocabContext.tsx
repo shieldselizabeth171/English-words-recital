@@ -1,9 +1,11 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { stopSpeaking } from '../core/dictionaryService';
 import {
   applyWordReview,
   buildDailyPlan,
   buildStarredDrillQueue,
   computeStreak,
+  evaluateDailyGoalCompleted,
   getTodayDateStr,
 } from '../core/srsScheduler';
 import { countFilteredBasicWords, rankWordsAcrossBooks } from '../core/wordbookRanker';
@@ -33,6 +35,7 @@ import {
 } from '../storage/gistSync';
 import type {
   BasicLevelsData,
+  CheckinCelebrationData,
   CheckinRecord,
   CompactDictMap,
   CustomDictEntry,
@@ -80,6 +83,8 @@ interface VocabContextValue {
   toastAction: ToastAction | null;
   showToast: (msg: string, action?: ToastAction) => void;
   clearToast: () => void;
+  checkinCelebration: CheckinCelebrationData | null;
+  dismissCheckinCelebration: () => void;
   updateSettings: (patch: Partial<UserSettings>) => Promise<void>;
   reviewWord: (word: string, grade: ReviewGrade, contextSentence?: string) => Promise<void>;
   batchReviewWords: (
@@ -142,6 +147,7 @@ export const VocabProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [syncMessage, setSyncMessage] = useState('');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [toastAction, setToastAction] = useState<ToastAction | null>(null);
+  const [checkinCelebration, setCheckinCelebration] = useState<CheckinCelebrationData | null>(null);
 
   const showToast = useCallback((msg: string, action?: ToastAction) => {
     setToastMessage(msg);
@@ -151,6 +157,10 @@ export const VocabProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const clearToast = useCallback(() => {
     setToastMessage(null);
     setToastAction(null);
+  }, []);
+
+  const dismissCheckinCelebration = useCallback(() => {
+    setCheckinCelebration(null);
   }, []);
 
   useEffect(() => {
@@ -423,15 +433,24 @@ export const VocabProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         goalCompleted: false,
         updatedAt: new Date().toISOString(),
       };
-      const newWordsCount = prev.newWordsCount + (delta.newWords || 0);
-      const reviewWordsCount = prev.reviewWordsCount + (delta.reviewWords || 0);
+      const deltaNewWords = delta.newWords || 0;
+      const deltaReviewWords = delta.reviewWords || 0;
+      const newWordsCount = prev.newWordsCount + deltaNewWords;
+      const reviewWordsCount = prev.reviewWordsCount + deltaReviewWords;
       const passagesRead = prev.passagesRead + (delta.passages || 0);
       const minutesSpent = prev.minutesSpent + (delta.minutes || 0);
 
-      const totalTodayGoal = settings.dailyNewLimit + dailyPlan.effectiveReviewLimit;
-      const doneToday = newWordsCount + reviewWordsCount;
-      const goalCompleted =
-        prev.goalCompleted || (totalTodayGoal > 0 && doneToday >= Math.min(totalTodayGoal, settings.dailyNewLimit));
+      const goalCompleted = evaluateDailyGoalCompleted({
+        prevGoalCompleted: prev.goalCompleted,
+        dailyNewLimit: settings.dailyNewLimit,
+        effectiveReviewLimit: dailyPlan.effectiveReviewLimit,
+        prevPendingNewCount: dailyPlan.newWords.length,
+        prevPendingReviewCount: dailyPlan.cappedReviewWords.length,
+        deltaNewWords,
+        deltaReviewWords,
+        nextNewWordsCount: newWordsCount,
+        nextReviewWordsCount: reviewWordsCount,
+      });
 
       return {
         date,
@@ -443,7 +462,33 @@ export const VocabProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         updatedAt: new Date().toISOString(),
       };
     },
-    [checkins, settings.dailyNewLimit, dailyPlan.effectiveReviewLimit]
+    [
+      checkins,
+      settings.dailyNewLimit,
+      dailyPlan.effectiveReviewLimit,
+      dailyPlan.newWords.length,
+      dailyPlan.cappedReviewWords.length,
+    ]
+  );
+
+  const maybeTriggerCheckinCelebration = useCallback(
+    (prevGoalCompleted: boolean, nextCheckin: CheckinRecord) => {
+      if (!prevGoalCompleted && nextCheckin.goalCompleted) {
+        stopSpeaking();
+        const updatedStreak = computeStreak({
+          ...checkins,
+          [nextCheckin.date]: nextCheckin,
+        });
+        setCheckinCelebration({
+          date: nextCheckin.date,
+          newWordsCount: nextCheckin.newWordsCount,
+          reviewWordsCount: nextCheckin.reviewWordsCount,
+          passagesRead: nextCheckin.passagesRead,
+          streakDays: updatedStreak,
+        });
+      }
+    },
+    [checkins]
   );
 
   const bumpTodayCheckin = useCallback(
@@ -466,6 +511,7 @@ export const VocabProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         updated.contextSentence = contextSentence;
       }
 
+      const prevGoalCompleted = Boolean(checkins[getTodayDateStr()]?.goalCompleted);
       const nextCheckin = computeNextTodayCheckin({
         newWords: isNewWord ? 1 : 0,
         reviewWords: isNewWord ? 0 : 1,
@@ -474,8 +520,9 @@ export const VocabProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setProgressMap((curr) => ({ ...curr, [key]: updated }));
       setCheckins((curr) => ({ ...curr, [nextCheckin.date]: nextCheckin }));
       await Promise.all([saveWordProgress(updated), saveCheckin(nextCheckin)]);
+      maybeTriggerCheckinCelebration(prevGoalCompleted, nextCheckin);
     },
-    [progressMap, computeNextTodayCheckin]
+    [progressMap, checkins, computeNextTodayCheckin, maybeTriggerCheckinCelebration]
   );
 
   const batchReviewWords = useCallback(
@@ -505,6 +552,7 @@ export const VocabProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
 
       const changedList = Object.values(updatesByWord);
+      const prevGoalCompleted = Boolean(checkins[getTodayDateStr()]?.goalCompleted);
       const nextCheckin = computeNextTodayCheckin({
         newWords: newWordsCount,
         reviewWords: reviewWordsCount,
@@ -527,8 +575,9 @@ export const VocabProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           ? `已完成本篇 ${changedList.length} 个词的 FSRS 评分并记入今日打卡！`
           : '本篇精读已记入今日打卡！'
       );
+      maybeTriggerCheckinCelebration(prevGoalCompleted, nextCheckin);
     },
-    [progressMap, computeNextTodayCheckin, showToast]
+    [progressMap, checkins, computeNextTodayCheckin, maybeTriggerCheckinCelebration, showToast]
   );
 
   const toggleStarWord = useCallback(
@@ -864,6 +913,8 @@ export const VocabProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         toastAction,
         showToast,
         clearToast,
+        checkinCelebration,
+        dismissCheckinCelebration,
         updateSettings,
         reviewWord,
         batchReviewWords,

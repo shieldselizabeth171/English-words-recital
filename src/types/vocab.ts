@@ -160,6 +160,14 @@ export interface CheckinRecord {
   updatedAt: string;
 }
 
+export interface CheckinCelebrationData {
+  date: string;
+  newWordsCount: number;
+  reviewWordsCount: number;
+  passagesRead: number;
+  streakDays: number;
+}
+
 export type VocabFilterLevel = 'none' | 'zk-basic' | 'highschool' | 'academic';
 export type RankingStrategy = 'academic-roi' | 'challenge-first';
 

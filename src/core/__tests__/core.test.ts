@@ -481,3 +481,132 @@ describe('Daily dynamic reading engine & personalized news ranker', () => {
   });
 });
 
+import { splitTextIntoSpeechChunks } from '../dictionaryService';
+import { evaluateDailyGoalCompleted } from '../srsScheduler';
+
+describe('Full-passage speech chunking, today-only highlight, and check-in goal detection', () => {
+  it('splits multi-paragraph and long sentences into clean <=140-char speech chunks without dropping words', () => {
+    const passage =
+      'Modern universities advocate rigorous academic scrutiny across disciplines.\n\n' +
+      'However, because rapid technological shifts continually reshape global labor markets, ' +
+      'educators and policymakers must cultivate resilient learning strategies, flexible curricula, ' +
+      'and equitable access to lifelong intellectual growth.';
+
+    const chunks = splitTextIntoSpeechChunks(passage, 140);
+    expect(chunks.length).toBeGreaterThanOrEqual(2);
+    for (const chunk of chunks) {
+      expect(chunk.length).toBeLessThanOrEqual(140);
+    }
+    const rejoined = chunks.join(' ').replace(/\s+/g, ' ').trim();
+    expect(rejoined).toContain('Modern universities advocate');
+    expect(rejoined).toContain('intellectual growth.');
+  });
+
+  it('highlights ONLY todayTargetSet words (including inflections) when highlightMode is "today"', () => {
+    const inflectDict: CompactDictMap = {
+      ...mockDict,
+      absorb: ['əbˈzɔːb', 'əbˈzɔːrb', 'v. 吸收', 'to take in', 1800, 1700, 4, 1, ''],
+      absorbing: ['', '', 'adj. 引人入胜的', '', 9000, 0, 1, 0, ''],
+      allocate: ['ˈæləkeɪt', 'ˈæləkeɪt', 'v. 分配', 'to distribute', 2200, 2100, 3, 1, ''],
+    };
+
+    const progressMap: Record<string, WordProgress> = {
+      scrutiny: {
+        word: 'scrutiny',
+        card: null,
+        starred: true,
+        inExtraQueue: false,
+        mastered: false,
+        note: '',
+        contextSentence: '',
+        reviewCount: 0,
+        updatedAt: '2026-12-09T10:00:00Z',
+      },
+      advocate: {
+        word: 'advocate',
+        card: null,
+        starred: false,
+        inExtraQueue: true,
+        mastered: false,
+        note: '',
+        contextSentence: '',
+        reviewCount: 0,
+        updatedAt: '2026-12-09T10:00:00Z',
+      },
+    };
+
+    const res = tokenizePassage(
+      'Absorbing ideas allocated resources while advocates faced scrutiny and resilient debate.',
+      {
+        lemmaMap: {},
+        dictCore: inflectDict,
+        todayTargetSet: new Set(['absorb', 'allocate']),
+        // Even if 'absorbing' is in bookWordSet, todayTargetSet 'absorb' must win!
+        bookWordSet: new Set(['absorb', 'absorbing', 'allocate', 'advocate', 'scrutiny', 'resilient']),
+        progressMap,
+        highlightMode: 'today',
+      }
+    );
+
+    const words = res.paragraphs[0].filter((t) => t.isWord);
+    const byRaw = new Map(words.map((t) => [t.raw.toLowerCase(), t]));
+
+    expect(byRaw.get('absorbing')?.lemma).toBe('absorb');
+    expect(byRaw.get('absorbing')?.highlight).toBe('today-target');
+    expect(byRaw.get('allocated')?.lemma).toBe('allocate');
+    expect(byRaw.get('allocated')?.highlight).toBe('today-target');
+
+    // Starred, extra-queue, and general book words must stay normal in 'today' mode
+    expect(byRaw.get('advocates')?.highlight).toBe('normal');
+    expect(byRaw.get('scrutiny')?.highlight).toBe('normal');
+    expect(byRaw.get('resilient')?.highlight).toBe('normal');
+    expect(res.matchedTodayWords.sort()).toEqual(['absorb', 'allocate']);
+  });
+
+  it('detects daily goal completion accurately only when both pending new and review targets reach zero', () => {
+    // Still has due review words remaining -> not completed even if all new words finished
+    expect(
+      evaluateDailyGoalCompleted({
+        prevGoalCompleted: false,
+        dailyNewLimit: 10,
+        effectiveReviewLimit: 30,
+        prevPendingNewCount: 1,
+        prevPendingReviewCount: 3,
+        deltaNewWords: 1,
+        deltaReviewWords: 0,
+        nextNewWordsCount: 10,
+        nextReviewWordsCount: 0,
+      })
+    ).toBe(false);
+
+    // Finishes remaining 1 new word and 2 due review words (fewer due reviews than effectiveReviewLimit) -> completed!
+    expect(
+      evaluateDailyGoalCompleted({
+        prevGoalCompleted: false,
+        dailyNewLimit: 10,
+        effectiveReviewLimit: 30,
+        prevPendingNewCount: 1,
+        prevPendingReviewCount: 2,
+        deltaNewWords: 1,
+        deltaReviewWords: 2,
+        nextNewWordsCount: 10,
+        nextReviewWordsCount: 2,
+      })
+    ).toBe(true);
+
+    // Already completed earlier -> stays true
+    expect(
+      evaluateDailyGoalCompleted({
+        prevGoalCompleted: true,
+        dailyNewLimit: 10,
+        effectiveReviewLimit: 30,
+        prevPendingNewCount: 0,
+        prevPendingReviewCount: 0,
+        deltaNewWords: 0,
+        deltaReviewWords: 0,
+        nextNewWordsCount: 10,
+        nextReviewWordsCount: 2,
+      })
+    ).toBe(true);
+  });
+});

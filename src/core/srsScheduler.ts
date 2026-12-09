@@ -297,6 +297,38 @@ export function computeStreak(
 }
 
 /**
+ * Evaluate whether today's daily study goal (all pending new words + capped due reviews)
+ * has been fully completed without false positives when review targets still remain.
+ */
+export function evaluateDailyGoalCompleted(params: {
+  prevGoalCompleted: boolean;
+  dailyNewLimit: number;
+  effectiveReviewLimit: number;
+  prevPendingNewCount: number;
+  prevPendingReviewCount: number;
+  deltaNewWords: number;
+  deltaReviewWords: number;
+  nextNewWordsCount: number;
+  nextReviewWordsCount: number;
+}): boolean {
+  if (params.prevGoalCompleted) return true;
+  const hadTargets = params.prevPendingNewCount + params.prevPendingReviewCount > 0;
+  const doneToday = params.nextNewWordsCount + params.nextReviewWordsCount;
+  if (!hadTargets || doneToday <= 0) return false;
+  const remainingNewByQuota = Math.max(0, params.dailyNewLimit - params.nextNewWordsCount);
+  const remainingReviewByQuota = Math.max(0, params.effectiveReviewLimit - params.nextReviewWordsCount);
+  const remainingNewActual = Math.min(
+    remainingNewByQuota,
+    Math.max(0, params.prevPendingNewCount - params.deltaNewWords)
+  );
+  const remainingReviewActual = Math.min(
+    remainingReviewByQuota,
+    Math.max(0, params.prevPendingReviewCount - params.deltaReviewWords)
+  );
+  return remainingNewActual === 0 && remainingReviewActual === 0;
+}
+
+/**
  * Compute aggregate Ebbinghaus / FSRS forgetting curve points over next 14 days
  * comparing "With Scientific Review" vs "Without Review".
  */

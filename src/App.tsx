@@ -11,6 +11,7 @@ import {
   Star,
   Sun,
 } from 'lucide-react';
+import { CheckinCompleteModal } from './components/CheckinCompleteModal';
 import { Button, Card } from './components/ui';
 import { VocabProvider, useVocab } from './context/VocabContext';
 import { DashboardPage } from './pages/DashboardPage';
@@ -45,6 +46,8 @@ const AppShell: React.FC = () => {
     toastMessage,
     toastAction,
     clearToast,
+    checkinCelebration,
+    dismissCheckinCelebration,
     updateSettings,
     syncNow,
   } = useVocab();
@@ -207,6 +210,7 @@ const AppShell: React.FC = () => {
           <FlashcardModePage
             initialMode={flashcardInitialMode}
             onGoToParagraph={() => handleNavigate('paragraph')}
+            onGoToDashboard={() => handleNavigate('dashboard')}
           />
         )}
         {activeTab === 'starred' && (
@@ -251,6 +255,18 @@ const AppShell: React.FC = () => {
           })}
         </div>
       </nav>
+
+      {/* Daily Check-in Celebration Page & Auto-Redirect */}
+      {checkinCelebration && (
+        <CheckinCompleteModal
+          data={checkinCelebration}
+          onGoHome={() => {
+            dismissCheckinCelebration();
+            handleNavigate('dashboard');
+          }}
+          onStay={dismissCheckinCelebration}
+        />
+      )}
 
       {/* Archival Toast Feedback */}
       {toastMessage && (

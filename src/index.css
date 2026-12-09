@@ -207,10 +207,16 @@ body {
 }
 
 .vocab-token-today {
-  background-color: var(--accent-amber-bg);
+  background-color: #FBE0A8;
   border-bottom: 2px solid var(--accent-amber);
   color: var(--ink-primary);
-  font-weight: 500;
+  font-weight: 600;
+  padding: 0 3px;
+}
+
+.dark .vocab-token-today {
+  background-color: rgba(229, 161, 83, 0.28);
+  border-bottom-color: var(--accent-amber);
 }
 
 .vocab-token-today:hover {

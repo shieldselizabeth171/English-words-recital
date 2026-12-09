@@ -44,10 +44,52 @@ function buildInflectionCandidates(lower: string): string[] {
       candidates.push(stem.slice(0, -1));
     }
   }
+  if (lower.endsWith('ily') && lower.length > 5) {
+    candidates.push(lower.slice(0, -3) + 'y');
+  }
   if (lower.endsWith('ly') && lower.length > 4) {
-    candidates.push(lower.slice(0, -2));
+    const stem = lower.slice(0, -2);
+    candidates.push(stem, stem + 'e');
+  }
+  if (lower.endsWith('ier') && lower.length > 4) {
+    candidates.push(lower.slice(0, -3) + 'y');
+  }
+  if (lower.endsWith('er') && lower.length > 4) {
+    const stem = lower.slice(0, -2);
+    candidates.push(stem, stem + 'e');
+  }
+  if (lower.endsWith('iest') && lower.length > 5) {
+    candidates.push(lower.slice(0, -4) + 'y');
+  }
+  if (lower.endsWith('est') && lower.length > 5) {
+    const stem = lower.slice(0, -3);
+    candidates.push(stem, stem + 'e');
   }
   return candidates;
+}
+
+function matchWordInTargetSet(
+  rawWord: string,
+  resolvedLemma: string,
+  lemmaMap: LemmaMap,
+  targetSet: Set<string>
+): string | null {
+  if (targetSet.size === 0) return null;
+  const lower = rawWord.toLowerCase().replace(/^'+|'+$/g, '');
+  if (!lower) return null;
+
+  if (targetSet.has(lower)) return lower;
+
+  const mapped = lemmaMap[lower];
+  if (mapped && targetSet.has(mapped)) return mapped;
+
+  if (resolvedLemma && targetSet.has(resolvedLemma)) return resolvedLemma;
+
+  for (const c of buildInflectionCandidates(lower)) {
+    if (targetSet.has(c)) return c;
+  }
+
+  return null;
 }
 
 /**
@@ -146,22 +188,29 @@ export function tokenizePassage(
           continue;
         }
 
-        const lemma = resolveLemma(part, lemmaMap, dictCore, bookWordSet);
+        const baseLemma = resolveLemma(part, lemmaMap, dictCore, bookWordSet);
+        const matchedTodayLemma = matchWordInTargetSet(part, baseLemma, lemmaMap, todayTargetSet);
+        const lemma = matchedTodayLemma || baseLemma;
         const prog = progressMap[lemma];
+        const isTodayTarget = Boolean(matchedTodayLemma);
 
         if (prog?.starred) matchedStarredSet.add(lemma);
-        if (todayTargetSet.has(lemma) || prog?.inExtraQueue) matchedTodaySet.add(lemma);
+        if (isTodayTarget) matchedTodaySet.add(lemma);
         if (bookWordSet.has(lemma)) matchedBookSet.add(lemma);
 
         let highlight: TokenHighlightKind = 'normal';
-        if (highlightMode !== 'clean') {
+        if (highlightMode === 'today') {
+          if (isTodayTarget) {
+            highlight = 'today-target';
+          }
+        } else if (highlightMode === 'all-books') {
           if (prog?.starred) {
             highlight = 'starred';
-          } else if (todayTargetSet.has(lemma) || prog?.inExtraQueue) {
+          } else if (isTodayTarget) {
             highlight = 'today-target';
           } else if (prog?.mastered) {
             highlight = 'mastered';
-          } else if (highlightMode === 'all-books' && bookWordSet.has(lemma)) {
+          } else if (bookWordSet.has(lemma)) {
             highlight = 'in-books';
           }
         }

@@ -42,6 +42,7 @@ import {
   buildDailyReadingParts,
 } from '../core/dailyReadingEngine';
 import {
+  setSpeakingRate,
   speakText,
   speakWord,
   stopSpeaking,
@@ -174,10 +175,41 @@ export const ParagraphModePage: React.FC = () => {
     void refreshNews(false);
   }, [refreshNews]);
 
-  const todayTargetSet = useMemo(
-    () => new Set(dailyPlan.todayAllTargets),
-    [dailyPlan.todayAllTargets]
-  );
+  useEffect(() => () => stopSpeaking(), []);
+
+  // Today's previously generated daily passages stored in IndexedDB
+  const todaySavedDailyPassages = useMemo(() => {
+    return customPassages
+      .filter((p) => p.source === 'ai' && p.dailyDate === todayDateStr)
+      .sort((a, b) => (a.partIndex ?? 0) - (b.partIndex ?? 0) || (b.createdAt || '').localeCompare(a.createdAt || ''));
+  }, [customPassages, todayDateStr]);
+
+  // Words already studied/reviewed today remain part of today's study words for paragraph highlighting
+  const todayReviewedWords = useMemo(() => {
+    const words: string[] = [];
+    for (const p of Object.values(progressMap)) {
+      if (p.reviewCount > 0 && p.lastReviewedAt) {
+        const reviewedDate = getTodayDateStr(new Date(p.lastReviewedAt));
+        if (reviewedDate === todayDateStr) {
+          words.push(p.word);
+        }
+      }
+    }
+    return words;
+  }, [progressMap, todayDateStr]);
+
+  const todayTargetSet = useMemo(() => {
+    const set = new Set<string>(dailyPlan.todayAllTargets);
+    for (const w of todayReviewedWords) {
+      set.add(w);
+    }
+    for (const p of todaySavedDailyPassages) {
+      for (const w of p.targetWords || []) {
+        set.add(w);
+      }
+    }
+    return set;
+  }, [dailyPlan.todayAllTargets, todayReviewedWords, todaySavedDailyPassages]);
 
   const starredSet = useMemo(() => {
     const s = new Set<string>();
@@ -198,13 +230,6 @@ export const ParagraphModePage: React.FC = () => {
       dictCore,
     });
   }, [newsSnapshot, staticDailyNews, todayTargetSet, starredSet, activeBookWordSet, lemmaMap, dictCore]);
-
-  // Today's previously generated daily passages stored in IndexedDB
-  const todaySavedDailyPassages = useMemo(() => {
-    return customPassages
-      .filter((p) => p.source === 'ai' && p.dailyDate === todayDateStr)
-      .sort((a, b) => (a.partIndex ?? 0) - (b.partIndex ?? 0) || (b.createdAt || '').localeCompare(a.createdAt || ''));
-  }, [customPassages, todayDateStr]);
 
   // Split remaining unreviewed today targets into balanced 8-10 word Parts
   const pendingDailyParts = useMemo(
@@ -402,8 +427,10 @@ export const ParagraphModePage: React.FC = () => {
       };
     }
     const targetPool =
-      activePassage.targetWords && activePassage.targetWords.length > 0
-        ? new Set([...dailyPlan.todayAllTargets, ...activePassage.targetWords])
+      activePassage.targetWords &&
+      activePassage.targetWords.length > 0 &&
+      (!activePassage.dailyDate || activePassage.dailyDate === todayDateStr)
+        ? new Set([...todayTargetSet, ...activePassage.targetWords])
         : todayTargetSet;
 
     return tokenizePassage(activePassage.content, {
@@ -416,7 +443,7 @@ export const ParagraphModePage: React.FC = () => {
     });
   }, [
     activePassage,
-    dailyPlan.todayAllTargets,
+    todayDateStr,
     todayTargetSet,
     lemmaMap,
     dictCore,
@@ -1039,8 +1066,8 @@ export const ParagraphModePage: React.FC = () => {
                   value={settings.highlightMode}
                   onChange={(mode) => updateSettings({ highlightMode: mode })}
                   items={[
-                    { id: 'all-books', label: '高亮考纲词' },
-                    { id: 'today', label: '仅今日/重点' },
+                    { id: 'all-books', label: '全部考纲词' },
+                    { id: 'today', label: '仅今日所背词' },
                     { id: 'clean', label: '纯净阅读' },
                   ]}
                 />
@@ -1062,7 +1089,11 @@ export const ParagraphModePage: React.FC = () => {
                   <select
                     aria-label="朗读语速"
                     value={readSpeed}
-                    onChange={(e) => setReadSpeed(Number(e.target.value))}
+                    onChange={(e) => {
+                      const nextSpeed = Number(e.target.value);
+                      setReadSpeed(nextSpeed);
+                      setSpeakingRate(nextSpeed);
+                    }}
                     className="text-xs px-2.5 py-1.5 rounded-[6px] border border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)] shrink-0 cursor-pointer focus:outline-none focus:border-[var(--accent-forest)]"
                   >
                     <option value={0.8}>0.8x 慢速</option>
@@ -1119,22 +1150,23 @@ export const ParagraphModePage: React.FC = () => {
                     </span>
                   )}
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="w-3 h-3 rounded-[2px] bg-[var(--accent-amber-bg)] border-b-2 border-[var(--accent-amber)]" />
-                    今日待背/复习词 ({tokenized.matchedTodayWords.length})
+                    <span className="w-3 h-3 rounded-[2px] bg-[#FBE0A8] dark:bg-[rgba(229,161,83,0.28)] border-b-2 border-[var(--accent-amber)]" />
+                    当日所背词 ({tokenized.matchedTodayWords.length})
                   </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="w-3 h-3 rounded-[2px] bg-[var(--accent-rose-bg)] border-b-2 border-[var(--accent-rose)]" />
-                    重点单词本 ({tokenized.matchedStarredWords.length})
-                  </span>
+                  {settings.highlightMode === 'all-books' && (
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-3 h-3 rounded-[2px] bg-[var(--accent-rose-bg)] border-b-2 border-[var(--accent-rose)]" />
+                      重点单词本 ({tokenized.matchedStarredWords.length})
+                    </span>
+                  )}
                 </div>
 
                 {settings.highlightMode === 'today' &&
                   tokenized.matchedTodayWords.length === 0 &&
-                  tokenized.matchedStarredWords.length === 0 &&
                   tokenized.matchedBookWords.length > 0 && (
                     <div className="flex items-center justify-between gap-2 flex-wrap rounded-[6px] bg-[var(--bg-subtle)]/65 border border-[var(--border-hairline)] px-3 py-2 text-xs text-[var(--ink-secondary)]">
                       <span>
-                        本篇未命中今日待背队列，但包含{' '}
+                        本篇未命中当日所背词，但包含{' '}
                         <strong className="font-mono text-[var(--accent-forest)] tabular-nums">
                           {tokenized.matchedBookWords.length}
                         </strong>{' '}
@@ -1145,7 +1177,7 @@ export const ParagraphModePage: React.FC = () => {
                         size="xs"
                         onClick={() => updateSettings({ highlightMode: 'all-books' })}
                       >
-                        高亮全部考纲词
+                        切换为全部考纲词
                       </Button>
                     </div>
                   )}

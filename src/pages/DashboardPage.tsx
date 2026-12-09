@@ -89,8 +89,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
 
   const totalTargetToday = settings.dailyNewLimit + dailyPlan.effectiveReviewLimit;
   const completedToday = dailyPlan.completedNewToday + dailyPlan.completedReviewToday;
+  const actualTargetToday = completedToday + dailyPlan.todayAllTargets.length || totalTargetToday;
   const pctToday =
-    totalTargetToday > 0 ? Math.min(100, Math.round((completedToday / totalTargetToday) * 100)) : 0;
+    actualTargetToday > 0 ? Math.min(100, Math.round((completedToday / actualTargetToday) * 100)) : 0;
 
   const dailyQuote = ENCOURAGEMENTS[new Date().getDate() % ENCOURAGEMENTS.length];
 

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCheck,
   CheckCircle2,
@@ -20,6 +20,7 @@ import { useVocab } from '../context/VocabContext';
 import {
   lookupWord,
   speakWord,
+  stopSpeaking,
   translateWithGoogle,
   type ResolvedDictionaryResult,
 } from '../core/dictionaryService';
@@ -29,11 +30,13 @@ import type { ReviewGrade } from '../types/vocab';
 interface FlashcardModePageProps {
   initialMode?: 'daily' | 'starred' | 'extra';
   onGoToParagraph: () => void;
+  onGoToDashboard?: () => void;
 }
 
 export const FlashcardModePage: React.FC<FlashcardModePageProps> = ({
   initialMode = 'daily',
   onGoToParagraph,
+  onGoToDashboard,
 }) => {
   const {
     dictCore,
@@ -51,11 +54,15 @@ export const FlashcardModePage: React.FC<FlashcardModePageProps> = ({
 
   const [mode, setMode] = useState<'daily' | 'starred' | 'extra'>(initialMode);
   const [cursor, setCursor] = useState(0);
+  const [cardTurn, setCardTurn] = useState(0);
   const [revealed, setRevealed] = useState(false);
   const [sessionDoneCount, setSessionDoneCount] = useState(0);
   const [entry, setEntry] = useState<ResolvedDictionaryResult | null>(null);
   const [googleText, setGoogleText] = useState<string | null>(null);
   const [noteInput, setNoteInput] = useState('');
+
+  const preferredAccentRef = useRef(settings.preferredAccent);
+  preferredAccentRef.current = settings.preferredAccent;
 
   useEffect(() => {
     setMode(initialMode);
@@ -77,6 +84,17 @@ export const FlashcardModePage: React.FC<FlashcardModePageProps> = ({
     () => previewReviewIntervals(currentProgress?.card),
     [currentProgress?.card]
   );
+
+  // Auto-pronounce the word immediately when a card appears or advances
+  useEffect(() => {
+    if (!currentWord) {
+      stopSpeaking();
+      return;
+    }
+    speakWord(currentWord, preferredAccentRef.current);
+  }, [currentWord, mode, cardTurn]);
+
+  useEffect(() => () => stopSpeaking(), []);
 
   useEffect(() => {
     setRevealed(false);
@@ -106,6 +124,7 @@ export const FlashcardModePage: React.FC<FlashcardModePageProps> = ({
     } else {
       setCursor(0);
     }
+    setCardTurn((n) => n + 1);
   };
 
   const handleSlashWord = async () => {
@@ -113,6 +132,7 @@ export const FlashcardModePage: React.FC<FlashcardModePageProps> = ({
     await markWordMastered(currentWord, true);
     setRevealed(false);
     setCursor(0);
+    setCardTurn((n) => n + 1);
   };
 
   useEffect(() => {
@@ -127,6 +147,10 @@ export const FlashcardModePage: React.FC<FlashcardModePageProps> = ({
         if (e.key === '2') void handleGrade('hard');
         if (e.key === '3') void handleGrade('good');
         if (e.key === '4') void handleGrade('easy');
+      }
+      if (e.key.toLowerCase() === 'r') {
+        e.preventDefault();
+        speakWord(currentWord, settings.preferredAccent);
       }
       if (e.key.toLowerCase() === 's') {
         void toggleStarWord(currentWord);
@@ -163,6 +187,7 @@ export const FlashcardModePage: React.FC<FlashcardModePageProps> = ({
           onChange={(tab) => {
             setMode(tab);
             setCursor(0);
+            setCardTurn((n) => n + 1);
           }}
           items={[
             { id: 'daily', label: '今日计划', count: dailyPlan.todayAllTargets.length },
@@ -194,9 +219,16 @@ export const FlashcardModePage: React.FC<FlashcardModePageProps> = ({
               ? '非常棒！建议趁热去「段落语境模式」精读一篇精选英文短文，或在首页调高今日词数继续冲刺。'
               : '在段落阅读中点击任意不熟悉的单词，即可一键加入重点单词本或待背词列表。'}
           </p>
-          <Button variant="primary" size="md" onClick={onGoToParagraph}>
-            前往段落语境阅读
-          </Button>
+          <div className="flex items-center justify-center gap-2.5 flex-wrap">
+            <Button variant="primary" size="md" onClick={onGoToParagraph}>
+              前往段落语境阅读
+            </Button>
+            {onGoToDashboard && (
+              <Button variant="secondary" size="md" onClick={onGoToDashboard}>
+                返回今日总览
+              </Button>
+            )}
+          </div>
         </Card>
       ) : (
         /* Editorial Monograph Flashcard */
@@ -401,7 +433,7 @@ export const FlashcardModePage: React.FC<FlashcardModePageProps> = ({
               </div>
 
               <div className="font-mono text-[10.5px] text-center text-[var(--ink-muted)] flex items-center justify-center gap-1.5">
-                <RotateCcw className="w-3 h-3" /> SPACE 翻面 · 1-4 评分 · S 收藏 · K 斩熟词
+                <RotateCcw className="w-3 h-3" /> SPACE 翻面 · R 重听 · 1-4 评分 · S 收藏 · K 斩熟词
               </div>
             </div>
           )}
