@@ -35,3 +35,7 @@ npm run typecheck && npm run test && npm run build
 1. 在 iPhone / iPad 的 Safari 打开线上网址，点击底部分享按钮 → **「添加到主屏幕」**，即可像原生 App 一样全屏运行。
 2. 前往 GitHub → `Settings` → `Developer settings` → `Personal access tokens (classic)`，生成一个**仅勾选 `gist` 权限**的 Token。
 3. 在手机和 iPad 的「设置同步」页分别粘贴该 Token 并点击 **「立即双向同步」**，即可自动绑定同一个私有 Gist 存档。
+
+## 开源协议
+
+本项目基于 [GNU General Public License v3.0 (GPL-3.0)](./LICENSE) 协议开源；第三方开源组件与词库出处见 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。
