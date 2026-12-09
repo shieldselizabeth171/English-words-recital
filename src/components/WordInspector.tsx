@@ -79,16 +79,20 @@ export const WordInspector: React.FC<WordInspectorProps> = ({
     ? isFilteredBasicWord(normalized, dictCore, settings.vocabFilterLevel, zkSet)
     : false;
 
+  const savedNote = progress?.note || '';
+
+  useEffect(() => {
+    setNoteDraft(savedNote);
+    setNoteSaved(false);
+  }, [normalized, savedNote]);
+
   useEffect(() => {
     setGoogleTrans(null);
     setSentenceTrans(null);
-    setNoteSaved(false);
     if (!normalized) {
       setEntry(null);
-      setNoteDraft('');
       return;
     }
-    setNoteDraft(progressMap[normalized]?.note || '');
     let active = true;
     lookupWord(normalized, dictCore, customBooks, settings).then((res) => {
       if (active) setEntry(res);
@@ -96,11 +100,22 @@ export const WordInspector: React.FC<WordInspectorProps> = ({
     return () => {
       active = false;
     };
-  }, [normalized, dictCore, customBooks, settings, progressMap]);
+  }, [normalized, dictCore, customBooks, settings]);
 
   if (!normalized) {
     return (
-      <Card variant="topped" className="p-6 text-center space-y-3">
+      <Card variant="topped" className="p-6 text-center space-y-3 relative">
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="关闭释义面板"
+            className="btn-tactile absolute top-3.5 right-3.5 inline-flex items-center gap-1 px-2 py-1 rounded-[6px] border border-[var(--border-hairline)] bg-[var(--bg-elevated)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] text-xs text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+            <span>收起</span>
+          </button>
+        )}
         <div className="w-10 h-10 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] mx-auto flex items-center justify-center text-[var(--accent-forest)]">
           <BookOpen className="w-5 h-5" />
         </div>
@@ -207,9 +222,10 @@ export const WordInspector: React.FC<WordInspectorProps> = ({
             type="button"
             onClick={onClose}
             aria-label="关闭释义面板"
-            className="btn-tactile p-1.5 rounded-[6px] hover:bg-[var(--bg-subtle)] text-[var(--ink-muted)] cursor-pointer shrink-0"
+            className="btn-tactile inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[6px] border border-[var(--border-hairline)] bg-[var(--bg-elevated)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] text-xs text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer shrink-0"
           >
-            <X className="w-4 h-4" />
+            <X className="w-3.5 h-3.5" />
+            <span>收起</span>
           </button>
         )}
       </div>

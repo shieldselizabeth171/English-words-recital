@@ -67,13 +67,16 @@ export const VocabFilterWorkbench: React.FC<VocabFilterWorkbenchProps> = ({
     }
   }, [open, initialTab]);
 
+  const onCloseRef = React.useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     if (!open) return;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current();
     };
     window.addEventListener('keydown', onKeyDown);
 
@@ -81,7 +84,7 @@ export const VocabFilterWorkbench: React.FC<VocabFilterWorkbenchProps> = ({
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [open, onClose]);
+  }, [open]);
 
   const unreviewedPool = useMemo(() => {
     return rankedWords.filter((rw) => {

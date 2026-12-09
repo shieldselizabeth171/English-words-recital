@@ -1,10 +1,11 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   ClipboardPaste,
   Eye,
   Globe,
   MessageSquareQuote,
+  PanelRightClose,
   Sparkles,
   Trash2,
   Volume2,
@@ -120,6 +121,21 @@ export const ParagraphModePage: React.FC = () => {
     progressMap,
     settings.highlightMode,
   ]);
+
+  const handleCloseInspector = useCallback(() => {
+    setSelectedWordInfo(null);
+  }, []);
+
+  useEffect(() => {
+    if (!selectedWordInfo) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSelectedWordInfo(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedWordInfo]);
 
   const handleSelectPassage = (id: string) => {
     stopSpeaking();
@@ -393,11 +409,20 @@ export const ParagraphModePage: React.FC = () => {
         )}
       </Card>
 
-      {/* Main Split Workspace: Left Reading Spread + Right Persistent Dictionary Panel */}
+      {/* Main Workspace: Full-width Focused Reading, or Split with Dismissible Dictionary Panel */}
       {activePassage && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <div
+          className={
+            selectedWordInfo
+              ? 'grid grid-cols-1 lg:grid-cols-12 gap-5 items-start'
+              : 'max-w-4xl mx-auto w-full'
+          }
+        >
           {/* Article Column */}
-          <Card variant="topped" className="lg:col-span-7 xl:col-span-8 p-5 sm:p-8 space-y-5">
+          <Card
+            variant="topped"
+            className={`${selectedWordInfo ? 'lg:col-span-7 xl:col-span-8' : 'w-full'} p-5 sm:p-8 space-y-5`}
+          >
             {/* Article Masthead */}
             <header className="space-y-4">
               <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -478,6 +503,18 @@ export const ParagraphModePage: React.FC = () => {
                     <Globe className="w-3.5 h-3.5 text-[var(--accent-slate)]" />
                     {translatingFull ? '翻译中…' : fullTranslation ? '隐藏译文' : '全段翻译'}
                   </Button>
+
+                  {selectedWordInfo && (
+                    <Button
+                      variant="subtle"
+                      size="xs"
+                      onClick={handleCloseInspector}
+                      className="hidden lg:inline-flex"
+                    >
+                      <PanelRightClose className="w-3.5 h-3.5 text-[var(--accent-forest)]" />
+                      隐藏解析
+                    </Button>
+                  )}
                 </div>
               </div>
             </header>
@@ -505,7 +542,7 @@ export const ParagraphModePage: React.FC = () => {
             )}
 
             {/* Editorial English Body Text */}
-            <div className="font-editorial text-[18.5px] sm:text-[19.5px] leading-[1.9] text-[var(--ink-primary)] space-y-5 max-w-[66ch]">
+            <div className="font-editorial text-[18.5px] sm:text-[19.5px] leading-[1.9] text-[var(--ink-primary)] space-y-5 max-w-[68ch]">
               {tokenized.paragraphs.map((tokens, pIdx) => (
                 <p key={pIdx} className="m-0">
                   {tokens.map((tok, tIdx) => {
@@ -520,21 +557,26 @@ export const ParagraphModePage: React.FC = () => {
                             ? 'vocab-token-inbooks'
                             : '';
 
+                    const handleActivateWord = () => {
+                      if (selectedWordInfo?.lemma === tok.lemma && selectedWordInfo?.raw === tok.raw) {
+                        setSelectedWordInfo(null);
+                        return;
+                      }
+                      const sentence = tokenized.sentences[tok.sentenceIndex] || '';
+                      setSelectedWordInfo({ lemma: tok.lemma, raw: tok.raw, sentence });
+                      speakWord(tok.lemma, settings.preferredAccent);
+                    };
+
                     return (
                       <span
                         key={tIdx}
                         role="button"
                         tabIndex={0}
-                        onClick={() => {
-                          const sentence = tokenized.sentences[tok.sentenceIndex] || '';
-                          setSelectedWordInfo({ lemma: tok.lemma, raw: tok.raw, sentence });
-                          speakWord(tok.lemma, settings.preferredAccent);
-                        }}
+                        onClick={handleActivateWord}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter' || e.key === ' ') {
                             e.preventDefault();
-                            const sentence = tokenized.sentences[tok.sentenceIndex] || '';
-                            setSelectedWordInfo({ lemma: tok.lemma, raw: tok.raw, sentence });
+                            handleActivateWord();
                           }
                         }}
                         className={`vocab-token ${highlightCls} ${isSelected ? 'vocab-token-selected' : ''}`}
@@ -596,22 +638,25 @@ export const ParagraphModePage: React.FC = () => {
             </footer>
           </Card>
 
-          {/* Desktop / iPad Sticky Dictionary Inspector */}
-          <aside className="hidden lg:block lg:col-span-5 xl:col-span-4 sticky top-20">
-            <WordInspector
-              word={selectedWordInfo?.lemma || null}
-              rawSurfaceForm={selectedWordInfo?.raw}
-              contextSentence={selectedWordInfo?.sentence}
-              passageId={activePassage.id}
-            />
-          </aside>
+          {/* Desktop / iPad Landscape Dismissible & Independently Scrollable Dictionary Inspector */}
+          {selectedWordInfo && (
+            <aside className="hidden lg:block lg:col-span-5 xl:col-span-4 sticky top-20 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto overscroll-contain pr-0.5">
+              <WordInspector
+                word={selectedWordInfo.lemma}
+                rawSurfaceForm={selectedWordInfo.raw}
+                contextSentence={selectedWordInfo.sentence}
+                passageId={activePassage.id}
+                onClose={handleCloseInspector}
+              />
+            </aside>
+          )}
         </div>
       )}
 
-      {/* Mobile Bottom Drawer when a word is tapped on small screens */}
+      {/* Mobile / Portrait iPad Bottom Drawer when a word is tapped on screens < 1024px */}
       <BottomSheet
         open={Boolean(selectedWordInfo && activePassage)}
-        onClose={() => setSelectedWordInfo(null)}
+        onClose={handleCloseInspector}
       >
         {selectedWordInfo && activePassage && (
           <WordInspector
@@ -620,7 +665,7 @@ export const ParagraphModePage: React.FC = () => {
             rawSurfaceForm={selectedWordInfo.raw}
             contextSentence={selectedWordInfo.sentence}
             passageId={activePassage.id}
-            onClose={() => setSelectedWordInfo(null)}
+            onClose={handleCloseInspector}
           />
         )}
       </BottomSheet>
