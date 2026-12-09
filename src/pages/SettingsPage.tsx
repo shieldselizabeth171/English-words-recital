@@ -34,6 +34,64 @@ export const SettingsPage: React.FC = () => {
   const [dictImporting, setDictImporting] = useState(false);
   const [dictStatusMsg, setDictStatusMsg] = useState('');
   const [dictError, setDictError] = useState<string | null>(null);
+  const [llmTesting, setLlmTesting] = useState(false);
+  const [llmTestResult, setLlmTestResult] = useState<{ ok: boolean; msg: string } | null>(null);
+
+  const LLM_PRESETS = [
+    {
+      label: 'Google Gemini（免费额度推荐）',
+      baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+      model: 'gemini-2.5-flash',
+    },
+    {
+      label: 'DeepSeek',
+      baseUrl: 'https://api.deepseek.com/v1',
+      model: 'deepseek-chat',
+    },
+    {
+      label: 'OpenAI',
+      baseUrl: 'https://api.openai.com/v1',
+      model: 'gpt-4o-mini',
+    },
+  ];
+
+  const handleTestLlm = async () => {
+    const apiKey = settings.llmApiKey.trim();
+    const baseUrl = (settings.llmBaseUrl || '').trim().replace(/\/$/, '');
+    const model = (settings.llmModel || '').trim();
+    if (!apiKey || !baseUrl || !model) {
+      setLlmTestResult({ ok: false, msg: '请先选择预设并粘贴你的 API Key。' });
+      return;
+    }
+    setLlmTesting(true);
+    setLlmTestResult(null);
+    try {
+      const res = await fetch(`${baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          model,
+          max_tokens: 16,
+          messages: [{ role: 'user', content: 'Reply OK' }],
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.text().catch(() => '');
+        throw new Error(`HTTP ${res.status}：${err.slice(0, 120) || '请检查 Key 或模型名'}`);
+      }
+      setLlmTestResult({ ok: true, msg: '连接成功！现在可以去「段落语境」一键生成专属短文了。' });
+    } catch (err) {
+      setLlmTestResult({
+        ok: false,
+        msg: err instanceof Error ? err.message : '连接失败，请检查网络或 API Key。',
+      });
+    } finally {
+      setLlmTesting(false);
+    }
+  };
 
   const handleImportNewOxford = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -376,10 +434,46 @@ export const SettingsPage: React.FC = () => {
         </div>
 
         <div className="border-t border-[var(--border-hairline)] pt-4 space-y-3">
-          <div className="text-xs font-semibold text-[var(--ink-primary)] flex items-center gap-1.5">
-            <Sparkles className="w-3.5 h-3.5 text-[var(--accent-amber)]" />
-            大模型 API 配置（仅用于「段落模式 → AI 串词生成短文」，Key 仅存本机）
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <div className="text-xs font-semibold text-[var(--ink-primary)] flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-[var(--accent-amber)]" />
+              大模型 API 配置（仅用于「段落模式 → AI 串词生成短文」，Key 仅存本机）
+            </div>
+            <a
+              href="https://aistudio.google.com/apikey"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[11px] text-[var(--accent-oxford)] underline"
+            >
+              免费领取 Gemini API Key →
+            </a>
           </div>
+
+          <div className="flex items-center flex-wrap gap-2">
+            <span className="text-[11px] text-[var(--ink-muted)]">一键填入预设：</span>
+            {LLM_PRESETS.map((preset) => {
+              const active = settings.llmBaseUrl === preset.baseUrl;
+              return (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => {
+                    updateSettings({ llmBaseUrl: preset.baseUrl, llmModel: preset.model });
+                    setLlmTestResult(null);
+                    showToast(`已填入 ${preset.label} 配置，请粘贴 API Key`);
+                  }}
+                  className={`text-xs px-2.5 py-1 rounded-lg border cursor-pointer transition-colors ${
+                    active
+                      ? 'bg-[var(--accent-oxford-soft)] border-[var(--accent-oxford)] text-[var(--accent-oxford)] font-medium'
+                      : 'bg-[var(--bg-subtle)] border-[var(--border-hairline)] text-[var(--ink-primary)] hover:border-[var(--accent-oxford)]'
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              );
+            })}
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="space-y-1">
               <label className="text-[11px] text-[var(--ink-muted)] block">API Base URL</label>
@@ -387,7 +481,7 @@ export const SettingsPage: React.FC = () => {
                 type="url"
                 value={settings.llmBaseUrl}
                 onChange={(e) => updateSettings({ llmBaseUrl: e.target.value })}
-                placeholder="https://api.openai.com/v1"
+                placeholder="https://generativelanguage.googleapis.com/v1beta/openai"
                 className="w-full text-xs px-3 py-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-paper)] text-[var(--ink-primary)]"
               />
             </div>
@@ -397,7 +491,7 @@ export const SettingsPage: React.FC = () => {
                 type="text"
                 value={settings.llmModel}
                 onChange={(e) => updateSettings({ llmModel: e.target.value })}
-                placeholder="gpt-4o-mini / deepseek-chat"
+                placeholder="gemini-2.5-flash"
                 className="w-full text-xs px-3 py-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-paper)] text-[var(--ink-primary)]"
               />
             </div>
@@ -407,10 +501,30 @@ export const SettingsPage: React.FC = () => {
                 type="password"
                 value={settings.llmApiKey}
                 onChange={(e) => updateSettings({ llmApiKey: e.target.value })}
-                placeholder="sk-..."
+                placeholder="AIza... 或 sk-..."
                 className="w-full text-xs px-3 py-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-paper)] text-[var(--ink-primary)]"
               />
             </div>
+          </div>
+
+          <div className="flex items-center gap-3 flex-wrap">
+            <button
+              type="button"
+              disabled={llmTesting}
+              onClick={handleTestLlm}
+              className="text-xs px-3.5 py-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-subtle)] hover:border-[var(--accent-oxford)] text-[var(--ink-primary)] disabled:opacity-50 cursor-pointer"
+            >
+              {llmTesting ? '正在测试连通性…' : '测试接口连通性'}
+            </button>
+            {llmTestResult && (
+              <span
+                className={`text-xs ${
+                  llmTestResult.ok ? 'text-[var(--accent-oxford)]' : 'text-[var(--accent-crimson)]'
+                }`}
+              >
+                {llmTestResult.msg}
+              </span>
+            )}
           </div>
         </div>
       </section>
