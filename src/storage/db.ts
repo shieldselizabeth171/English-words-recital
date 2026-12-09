@@ -59,7 +59,7 @@ export function getDefaultSettings(): UserSettings {
     autoSync: false,
     llmBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
     llmApiKey: '',
-    llmModel: 'gemini-2.5-flash',
+    llmModel: 'gemini-3.5-flash-lite',
     translateEndpoint: '',
     customDictName: '',
     customDictCount: 0,

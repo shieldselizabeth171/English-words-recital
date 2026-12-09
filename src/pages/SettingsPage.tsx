@@ -11,7 +11,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { useVocab } from '../context/VocabContext';
-import { callLlmText } from '../core/aiPassageGenerator';
+import { callLlmText, fetchAvailableModels } from '../core/aiPassageGenerator';
 import { parseLocalDictionaryFile } from '../core/mdxImporter';
 
 export const SettingsPage: React.FC = () => {
@@ -37,12 +37,19 @@ export const SettingsPage: React.FC = () => {
   const [dictError, setDictError] = useState<string | null>(null);
   const [llmTesting, setLlmTesting] = useState(false);
   const [llmTestResult, setLlmTestResult] = useState<{ ok: boolean; msg: string } | null>(null);
+  const [fetchingModels, setFetchingModels] = useState(false);
+  const [availableModels, setAvailableModels] = useState<string[]>([]);
 
   const LLM_PRESETS = [
     {
-      label: 'Google Gemini（免费额度推荐）',
+      label: 'Gemini 3.5 Flash-Lite（免费推荐）',
       baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3.5-flash-lite',
+    },
+    {
+      label: 'Gemini 3.8 Flash（免费更强）',
+      baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+      model: 'gemini-3.8-flash',
     },
     {
       label: 'DeepSeek',
@@ -82,6 +89,33 @@ export const SettingsPage: React.FC = () => {
       });
     } finally {
       setLlmTesting(false);
+    }
+  };
+
+  const handleFetchModels = async () => {
+    const apiKey = settings.llmApiKey.trim();
+    const baseUrl = (settings.llmBaseUrl || '').trim();
+    if (!apiKey) {
+      setLlmTestResult({ ok: false, msg: '请先填写 API Key 再拉取可用模型列表。' });
+      return;
+    }
+    setFetchingModels(true);
+    setLlmTestResult(null);
+    try {
+      const models = await fetchAvailableModels(baseUrl, apiKey);
+      setAvailableModels(models);
+      if (models.length === 0) {
+        setLlmTestResult({ ok: false, msg: '未返回可用对话模型，请检查权限或手动输入模型名。' });
+      } else {
+        setLlmTestResult({ ok: true, msg: `已拉取 ${models.length} 个可用模型，点击下方标签即可填入。` });
+      }
+    } catch (err) {
+      setLlmTestResult({
+        ok: false,
+        msg: err instanceof Error ? err.message : '拉取模型列表失败。',
+      });
+    } finally {
+      setFetchingModels(false);
     }
   };
 
@@ -444,7 +478,8 @@ export const SettingsPage: React.FC = () => {
           <div className="flex items-center flex-wrap gap-2">
             <span className="text-[11px] text-[var(--ink-muted)]">一键填入预设：</span>
             {LLM_PRESETS.map((preset) => {
-              const active = settings.llmBaseUrl === preset.baseUrl;
+              const active =
+                settings.llmBaseUrl === preset.baseUrl && settings.llmModel === preset.model;
               return (
                 <button
                   key={preset.label}
@@ -483,7 +518,7 @@ export const SettingsPage: React.FC = () => {
                 type="text"
                 value={settings.llmModel}
                 onChange={(e) => updateSettings({ llmModel: e.target.value })}
-                placeholder="gemini-2.5-flash"
+                placeholder="gemini-3.5-flash-lite"
                 className="w-full text-xs px-3 py-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-paper)] text-[var(--ink-primary)]"
               />
             </div>
@@ -499,7 +534,7 @@ export const SettingsPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex items-center gap-3 flex-wrap">
+          <div className="flex items-center gap-2.5 flex-wrap">
             <button
               type="button"
               disabled={llmTesting}
@@ -507,6 +542,14 @@ export const SettingsPage: React.FC = () => {
               className="text-xs px-3.5 py-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-subtle)] hover:border-[var(--accent-oxford)] text-[var(--ink-primary)] disabled:opacity-50 cursor-pointer"
             >
               {llmTesting ? '正在测试连通性…' : '测试接口连通性'}
+            </button>
+            <button
+              type="button"
+              disabled={fetchingModels}
+              onClick={handleFetchModels}
+              className="text-xs px-3.5 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-paper)] hover:border-[var(--accent-oxford)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] disabled:opacity-50 cursor-pointer"
+            >
+              {fetchingModels ? '正在拉取模型…' : '拉取可用模型'}
             </button>
             {llmTestResult && (
               <span
@@ -518,6 +561,35 @@ export const SettingsPage: React.FC = () => {
               </span>
             )}
           </div>
+
+          {availableModels.length > 0 && (
+            <div className="rounded-lg bg-[var(--bg-paper)] border border-[var(--border-hairline)] p-3 space-y-2">
+              <div className="text-[11px] text-[var(--ink-muted)]">点击以下任一模型即可自动填入：</div>
+              <div className="flex flex-wrap gap-1.5">
+                {availableModels.map((modelId) => {
+                  const selected = settings.llmModel === modelId;
+                  return (
+                    <button
+                      key={modelId}
+                      type="button"
+                      onClick={() => {
+                        updateSettings({ llmModel: modelId });
+                        setLlmTestResult(null);
+                        showToast(`已切换模型为 ${modelId}`);
+                      }}
+                      className={`text-[11px] px-2.5 py-1 rounded-md border cursor-pointer transition-colors ${
+                        selected
+                          ? 'bg-[var(--accent-oxford)] border-[var(--accent-oxford)] text-white font-medium'
+                          : 'bg-[var(--bg-surface)] border-[var(--border-hairline)] text-[var(--ink-primary)] hover:border-[var(--accent-oxford)]'
+                      }`}
+                    >
+                      {modelId}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
       </section>
     </div>

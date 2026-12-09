@@ -44,7 +44,7 @@ export async function callLlmText({
   maxTokens,
 }: LlmCallParams): Promise<string> {
   const cleanKey = apiKey.trim();
-  const cleanModel = model.trim() || 'gemini-2.5-flash';
+  const cleanModel = model.trim() || 'gemini-3.5-flash-lite';
   const cleanBase = baseUrl.trim().replace(/\/+$/, '');
 
   if (!cleanKey) {
@@ -55,7 +55,8 @@ export async function callLlmText({
     // Strip optional /openai suffix if user had the older preset saved in IndexedDB
     const geminiRoot = (cleanBase || 'https://generativelanguage.googleapis.com/v1beta')
       .replace(/\/openai$/i, '');
-    const endpoint = `${geminiRoot}/models/${encodeURIComponent(cleanModel)}:generateContent`;
+    const normalizedModel = cleanModel.replace(/^models\//i, '');
+    const endpoint = `${geminiRoot}/models/${encodeURIComponent(normalizedModel)}:generateContent`;
 
     const body: Record<string, unknown> = {
       contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
@@ -130,6 +131,77 @@ export async function callLlmText({
 }
 
 /**
+ * Fetch available text-generation models from the configured endpoint.
+ */
+export async function fetchAvailableModels(baseUrl: string, apiKey: string): Promise<string[]> {
+  const cleanKey = apiKey.trim();
+  const cleanBase = baseUrl.trim().replace(/\/+$/, '');
+  if (!cleanKey) {
+    throw new Error('请先填写 API Key。');
+  }
+
+  if (isNativeGeminiTarget(cleanBase, cleanKey)) {
+    const geminiRoot = (cleanBase || 'https://generativelanguage.googleapis.com/v1beta')
+      .replace(/\/openai$/i, '');
+    const res = await fetch(`${geminiRoot}/models`, {
+      method: 'GET',
+      headers: {
+        'x-goog-api-key': cleanKey,
+      },
+    });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      throw new Error(`拉取模型失败 HTTP ${res.status}：${errText.slice(0, 160) || '请检查 API Key'}`);
+    }
+    const data = await res.json();
+    const list: { name?: string; supportedGenerationMethods?: string[] }[] = Array.isArray(data?.models)
+      ? data.models
+      : [];
+
+    const filtered = list
+      .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+      .map((m) => String(m.name || '').replace(/^models\//i, '').trim())
+      .filter(
+        (id) =>
+          Boolean(id) &&
+          /^(gemini|gemma)/i.test(id) &&
+          !/(embedding|imagen|veo|lyria|tts|image|audio|aqa)/i.test(id)
+      );
+
+    const priority = ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash'];
+    filtered.sort((a, b) => {
+      const pa = priority.indexOf(a);
+      const pb = priority.indexOf(b);
+      if (pa !== -1 || pb !== -1) {
+        if (pa === -1) return 1;
+        if (pb === -1) return -1;
+        return pa - pb;
+      }
+      return a.localeCompare(b);
+    });
+    return filtered.slice(0, 20);
+  }
+
+  const openaiBase = cleanBase || 'https://api.openai.com/v1';
+  const res = await fetch(`${openaiBase}/models`, {
+    method: 'GET',
+    headers: {
+      Authorization: `Bearer ${cleanKey}`,
+    },
+  });
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(`拉取模型失败 HTTP ${res.status}：${errText.slice(0, 160) || '请检查接口或 API Key'}`);
+  }
+  const data = await res.json();
+  const rows: { id?: string }[] = Array.isArray(data?.data) ? data.data : [];
+  return rows
+    .map((m) => String(m.id || '').trim())
+    .filter(Boolean)
+    .slice(0, 20);
+}
+
+/**
  * Generate a cohesive HKU-interview-style academic English passage weaving in
  * the learner's target vocabulary words.
  */
@@ -140,7 +212,7 @@ export async function generateContextPassage({
 }: GeneratePassageParams): Promise<PassageItem> {
   const apiKey = settings.llmApiKey.trim();
   const baseUrl = (settings.llmBaseUrl || 'https://generativelanguage.googleapis.com/v1beta').trim();
-  const model = (settings.llmModel || 'gemini-2.5-flash').trim();
+  const model = (settings.llmModel || 'gemini-3.5-flash-lite').trim();
 
   if (!apiKey) {
     throw new Error(
