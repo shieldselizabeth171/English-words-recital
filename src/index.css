@@ -225,11 +225,18 @@ body {
 }
 
 .vocab-token-inbooks {
-  border-bottom: 1px solid rgba(46, 74, 42, 0.28);
+  background-color: rgba(46, 74, 42, 0.085);
+  border-bottom: 1.5px solid rgba(46, 74, 42, 0.45);
+  color: var(--ink-primary);
+}
+
+.vocab-token-inbooks:hover {
+  background-color: var(--accent-forest-soft);
 }
 
 .dark .vocab-token-inbooks {
-  border-bottom-color: rgba(116, 174, 112, 0.35);
+  background-color: rgba(116, 174, 112, 0.14);
+  border-bottom-color: rgba(116, 174, 112, 0.55);
 }
 
 .vocab-token-selected {

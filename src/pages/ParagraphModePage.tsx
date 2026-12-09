@@ -102,7 +102,13 @@ export const ParagraphModePage: React.FC = () => {
 
   const tokenized = useMemo(() => {
     if (!activePassage) {
-      return { paragraphs: [], sentences: [], matchedTodayWords: [], matchedBookWords: [] };
+      return {
+        paragraphs: [],
+        sentences: [],
+        matchedTodayWords: [],
+        matchedStarredWords: [],
+        matchedBookWords: [],
+      };
     }
     return tokenizePassage(activePassage.content, {
       lemmaMap,
@@ -463,8 +469,8 @@ export const ParagraphModePage: React.FC = () => {
                   value={settings.highlightMode}
                   onChange={(mode) => updateSettings({ highlightMode: mode })}
                   items={[
-                    { id: 'today', label: '高亮今日/重点' },
-                    { id: 'all-books', label: '全部考纲词' },
+                    { id: 'all-books', label: '高亮考纲词' },
+                    { id: 'today', label: '仅今日/重点' },
                     { id: 'clean', label: '纯净阅读' },
                   ]}
                 />
@@ -521,23 +527,47 @@ export const ParagraphModePage: React.FC = () => {
 
             <EditorialRule />
 
-            {/* Color Legend */}
+            {/* Color Legend + Helpful Guidance when today-only mode has 0 hits */}
             {settings.highlightMode !== 'clean' && (
-              <div className="flex items-center gap-4 flex-wrap text-[11px] text-[var(--ink-muted)]">
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="w-3 h-3 rounded-[2px] bg-[var(--accent-amber-bg)] border-b-2 border-[var(--accent-amber)]" />
-                  今日待背/复习词
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="w-3 h-3 rounded-[2px] bg-[var(--accent-rose-bg)] border-b-2 border-[var(--accent-rose)]" />
-                  重点单词本
-                </span>
-                {settings.highlightMode === 'all-books' && (
+              <div className="space-y-2">
+                <div className="flex items-center gap-4 flex-wrap text-[11px] text-[var(--ink-muted)]">
+                  {settings.highlightMode === 'all-books' && (
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-3 h-3 rounded-[2px] bg-[var(--accent-forest)]/12 border-b-[1.5px] border-[var(--accent-forest)]/55" />
+                      已选词书考纲词 ({tokenized.matchedBookWords.length})
+                    </span>
+                  )}
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="w-3 h-3 border-b border-[var(--accent-forest)]/45" />
-                    已选词书考纲词
+                    <span className="w-3 h-3 rounded-[2px] bg-[var(--accent-amber-bg)] border-b-2 border-[var(--accent-amber)]" />
+                    今日待背/复习词 ({tokenized.matchedTodayWords.length})
                   </span>
-                )}
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-3 h-3 rounded-[2px] bg-[var(--accent-rose-bg)] border-b-2 border-[var(--accent-rose)]" />
+                    重点单词本 ({tokenized.matchedStarredWords.length})
+                  </span>
+                </div>
+
+                {settings.highlightMode === 'today' &&
+                  tokenized.matchedTodayWords.length === 0 &&
+                  tokenized.matchedStarredWords.length === 0 &&
+                  tokenized.matchedBookWords.length > 0 && (
+                    <div className="flex items-center justify-between gap-2 flex-wrap rounded-[6px] bg-[var(--bg-subtle)]/65 border border-[var(--border-hairline)] px-3 py-2 text-xs text-[var(--ink-secondary)]">
+                      <span>
+                        本篇未命中今日待背队列，但包含{' '}
+                        <strong className="font-mono text-[var(--accent-forest)] tabular-nums">
+                          {tokenized.matchedBookWords.length}
+                        </strong>{' '}
+                        个已选词书核心考纲词
+                      </span>
+                      <Button
+                        variant="subtle"
+                        size="xs"
+                        onClick={() => updateSettings({ highlightMode: 'all-books' })}
+                      >
+                        高亮全部考纲词
+                      </Button>
+                    </div>
+                  )}
               </div>
             )}
 

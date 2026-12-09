@@ -260,6 +260,15 @@ describe('Paragraph tokenizer & lemmatization', () => {
     expect(perceivedTok?.highlight).toBe('today-target');
     expect(resilientTok?.highlight).toBe('in-books');
     expect(res.matchedTodayWords).toEqual(['perceive']);
+    expect(res.matchedStarredWords).toEqual([]);
+
+    // Plural in dictCore should still match singular headword in active bookWordSet
+    const pluralDict: CompactDictMap = {
+      ...mockDict,
+      credential: ['krəˈdenʃl', 'krəˈdenʃl', 'n. 证书，资质', 'a qualification', 7100, 7200, 2, 0, ''],
+      credentials: ['', '', 'n. 证书', 'qualifications', 9700, 0, 1, 0, ''],
+    };
+    expect(resolveLemma('credentials', {}, pluralDict, new Set(['credential']))).toBe('credential');
   });
 });
 

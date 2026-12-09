@@ -53,7 +53,7 @@ export function getDefaultSettings(): UserSettings {
     rankingStrategy: 'academic-roi',
     preferredAccent: 'uk',
     theme: 'light',
-    highlightMode: 'today',
+    highlightMode: 'all-books',
     hkuTargetDate,
     hkuGoalTitle: '英语核心词汇进阶',
     gistToken: '',
@@ -69,6 +69,8 @@ export function getDefaultSettings(): UserSettings {
     updatedAt: new Date().toISOString(),
   };
 }
+
+const HIGHLIGHT_DEFAULT_MIGRATION_KEY = 'lexicontext_highlight_default_v2';
 
 export function getDB(): Promise<IDBPDatabase<LexiContextDB>> {
   if (!dbPromise) {
@@ -102,8 +104,33 @@ export async function loadSettings(): Promise<UserSettings> {
   const db = await getDB();
   const saved = await db.get('settings', 'main');
   const merged = { ...getDefaultSettings(), ...(saved || {}) };
+  let mutated = false;
+
   if (merged.hkuGoalTitle === '香港大学面试降分冲刺') {
     merged.hkuGoalTitle = '英语核心词汇进阶';
+    mutated = true;
+  }
+
+  // One-time upgrade: switch legacy default 'today' (which often had 0 hits on curated passages)
+  // to 'all-books', while respecting any explicit choice the user makes afterwards.
+  if (typeof window !== 'undefined') {
+    try {
+      const migrated = window.localStorage.getItem(HIGHLIGHT_DEFAULT_MIGRATION_KEY);
+      if (!migrated) {
+        if (saved && merged.highlightMode === 'today') {
+          merged.highlightMode = 'all-books';
+          mutated = true;
+        }
+        window.localStorage.setItem(HIGHLIGHT_DEFAULT_MIGRATION_KEY, '1');
+      }
+    } catch {
+      // Ignore storage access errors in restricted private browsing modes
+    }
+  }
+
+  if (mutated) {
+    merged.updatedAt = new Date().toISOString();
+    await db.put('settings', merged, 'main');
   }
   return merged;
 }

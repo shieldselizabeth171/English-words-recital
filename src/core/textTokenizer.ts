@@ -16,30 +16,7 @@ export interface ParagraphToken {
   sentenceIndex: number;
 }
 
-/**
- * Resolve any inflected English word token to its dictionary lemma using
- * the ECDICT exchange map + lightweight rule-based fallback.
- */
-export function resolveLemma(
-  rawWord: string,
-  lemmaMap: LemmaMap,
-  dictCore: CompactDictMap,
-  bookWordSet?: Set<string>
-): string {
-  const lower = rawWord.toLowerCase().replace(/^'+|'+$/g, '');
-  if (!lower) return '';
-
-  // 1. Direct hit in active wordbooks
-  if (bookWordSet?.has(lower)) return lower;
-
-  // 2. Direct hit in ECDICT inflection -> lemma table
-  const mapped = lemmaMap[lower];
-  if (mapped) return mapped;
-
-  // 3. Direct hit in dictionary
-  if (dictCore[lower]) return lower;
-
-  // 4. Lightweight rule-based fallback for regular English suffixes
+function buildInflectionCandidates(lower: string): string[] {
   const candidates: string[] = [];
   if (lower.endsWith('ies') && lower.length > 4) {
     candidates.push(lower.slice(0, -3) + 'y');
@@ -70,9 +47,45 @@ export function resolveLemma(
   if (lower.endsWith('ly') && lower.length > 4) {
     candidates.push(lower.slice(0, -2));
   }
+  return candidates;
+}
 
+/**
+ * Resolve any inflected English word token to its dictionary lemma using
+ * the ECDICT exchange map + lightweight rule-based fallback.
+ */
+export function resolveLemma(
+  rawWord: string,
+  lemmaMap: LemmaMap,
+  dictCore: CompactDictMap,
+  bookWordSet?: Set<string>
+): string {
+  const lower = rawWord.toLowerCase().replace(/^'+|'+$/g, '');
+  if (!lower) return '';
+
+  // 1. Direct hit in active wordbooks
+  if (bookWordSet?.has(lower)) return lower;
+
+  // 2. Direct hit in ECDICT inflection -> lemma table
+  const mapped = lemmaMap[lower];
+  if (mapped) return mapped;
+
+  const candidates = buildInflectionCandidates(lower);
+
+  // 3. If the word is inflected (e.g. "credentials") and its canonical base ("credential")
+  // is in the user's active wordbooks, resolve to that base even if the plural also exists in dictCore.
+  if (bookWordSet) {
+    for (const c of candidates) {
+      if (bookWordSet.has(c)) return c;
+    }
+  }
+
+  // 4. Direct hit in dictionary
+  if (dictCore[lower]) return lower;
+
+  // 5. Fallback to dictionary matches for regular suffixes
   for (const c of candidates) {
-    if (bookWordSet?.has(c) || dictCore[c]) return c;
+    if (dictCore[c]) return c;
   }
 
   return lower;
@@ -95,6 +108,7 @@ export function tokenizePassage(
   paragraphs: ParagraphToken[][];
   sentences: string[];
   matchedTodayWords: string[];
+  matchedStarredWords: string[];
   matchedBookWords: string[];
 } {
   const { lemmaMap, dictCore, todayTargetSet, bookWordSet, progressMap, highlightMode } = options;
@@ -105,6 +119,7 @@ export function tokenizePassage(
   const paragraphs: ParagraphToken[][] = [];
 
   const matchedTodaySet = new Set<string>();
+  const matchedStarredSet = new Set<string>();
   const matchedBookSet = new Set<string>();
 
   for (const para of rawParagraphs) {
@@ -134,7 +149,8 @@ export function tokenizePassage(
         const lemma = resolveLemma(part, lemmaMap, dictCore, bookWordSet);
         const prog = progressMap[lemma];
 
-        if (todayTargetSet.has(lemma)) matchedTodaySet.add(lemma);
+        if (prog?.starred) matchedStarredSet.add(lemma);
+        if (todayTargetSet.has(lemma) || prog?.inExtraQueue) matchedTodaySet.add(lemma);
         if (bookWordSet.has(lemma)) matchedBookSet.add(lemma);
 
         let highlight: TokenHighlightKind = 'normal';
@@ -167,6 +183,7 @@ export function tokenizePassage(
     paragraphs,
     sentences,
     matchedTodayWords: Array.from(matchedTodaySet),
+    matchedStarredWords: Array.from(matchedStarredSet),
     matchedBookWords: Array.from(matchedBookSet),
   };
 }
