@@ -18,6 +18,8 @@ export function stripLocalOnlySettings(settings: UserSettings): Partial<UserSett
     selectedBookIds: settings.selectedBookIds,
     dailyNewLimit: settings.dailyNewLimit,
     dailyReviewLimitOverride: settings.dailyReviewLimitOverride,
+    vocabFilterLevel: settings.vocabFilterLevel,
+    rankingStrategy: settings.rankingStrategy,
     preferredAccent: settings.preferredAccent,
     theme: settings.theme,
     highlightMode: settings.highlightMode,

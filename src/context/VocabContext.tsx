@@ -6,7 +6,7 @@ import {
   computeStreak,
   getTodayDateStr,
 } from '../core/srsScheduler';
-import { rankWordsAcrossBooks } from '../core/wordbookRanker';
+import { countFilteredBasicWords, rankWordsAcrossBooks } from '../core/wordbookRanker';
 import {
   bulkSaveCheckins,
   bulkSaveProgress,
@@ -32,6 +32,7 @@ import {
   syncWithGitHubGist,
 } from '../storage/gistSync';
 import type {
+  BasicLevelsData,
   CheckinRecord,
   CompactDictMap,
   CustomDictEntry,
@@ -41,6 +42,7 @@ import type {
   RankedWord,
   ReviewGrade,
   SyncPayload,
+  ToastAction,
   UserSettings,
   WordProgress,
   WordbookData,
@@ -52,6 +54,7 @@ interface VocabContextValue {
   loadError: string | null;
   dictCore: CompactDictMap;
   lemmaMap: LemmaMap;
+  zkSet: Set<string>;
   builtInBookMetas: WordbookMeta[];
   allBooks: WordbookData[];
   selectedBooks: WordbookData[];
@@ -65,19 +68,23 @@ interface VocabContextValue {
   rankedWords: RankedWord[];
   rankedWordMap: Map<string, RankedWord>;
   activeBookWordSet: Set<string>;
+  filteredBasicCount: number;
   dailyPlan: DailyPlan;
   starredQueue: string[];
   streakDays: number;
   syncStatus: 'idle' | 'syncing' | 'ok' | 'error';
   syncMessage: string;
   toastMessage: string | null;
-  showToast: (msg: string) => void;
+  toastAction: ToastAction | null;
+  showToast: (msg: string, action?: ToastAction) => void;
+  clearToast: () => void;
   updateSettings: (patch: Partial<UserSettings>) => Promise<void>;
   reviewWord: (word: string, grade: ReviewGrade, contextSentence?: string) => Promise<void>;
   toggleStarWord: (word: string, contextSentence?: string, passageId?: string) => Promise<void>;
   toggleExtraQueueWord: (word: string, contextSentence?: string) => Promise<void>;
   updateWordNote: (word: string, note: string) => Promise<void>;
   markWordMastered: (word: string, mastered: boolean) => Promise<void>;
+  batchMarkWordsMastered: (words: string[], mastered: boolean) => Promise<void>;
   recordPassageCompleted: (passageId: string, minutes?: number) => Promise<void>;
   addCustomWordbook: (book: WordbookData) => Promise<void>;
   removeCustomWordbook: (id: string) => Promise<void>;
@@ -111,6 +118,8 @@ export const VocabProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const [dictCore, setDictCore] = useState<CompactDictMap>({});
   const [lemmaMap, setLemmaMap] = useState<LemmaMap>({});
+  const [zkSet, setZkSet] = useState<Set<string>>(() => new Set());
+  const [academicSet, setAcademicSet] = useState<Set<string>>(() => new Set());
   const [builtInBookMetas, setBuiltInBookMetas] = useState<WordbookMeta[]>([]);
   const [loadedBuiltInBooks, setLoadedBuiltInBooks] = useState<Record<string, WordbookData>>({});
   const [customBooks, setCustomBooks] = useState<WordbookData[]>([]);
@@ -124,16 +133,27 @@ export const VocabProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'ok' | 'error'>('idle');
   const [syncMessage, setSyncMessage] = useState('');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [toastAction, setToastAction] = useState<ToastAction | null>(null);
 
-  const showToast = useCallback((msg: string) => {
+  const showToast = useCallback((msg: string, action?: ToastAction) => {
     setToastMessage(msg);
+    setToastAction(action || null);
+  }, []);
+
+  const clearToast = useCallback(() => {
+    setToastMessage(null);
+    setToastAction(null);
   }, []);
 
   useEffect(() => {
     if (!toastMessage) return;
-    const t = setTimeout(() => setToastMessage(null), 2800);
+    const delay = toastAction ? 4200 : 2800;
+    const t = setTimeout(() => {
+      setToastMessage(null);
+      setToastAction(null);
+    }, delay);
     return () => clearTimeout(t);
-  }, [toastMessage]);
+  }, [toastMessage, toastAction]);
 
   // Apply light/dark editorial theme to <html>
   useEffect(() => {
@@ -158,6 +178,7 @@ export const VocabProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           savedCustomPassages,
           dictData,
           lemmaData,
+          basicLevelsData,
           booksIndex,
           hkuPassagesRaw,
         ] = await Promise.all([
@@ -168,6 +189,10 @@ export const VocabProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           loadCustomPassages(),
           fetchJson<CompactDictMap>('data/dict-core.json'),
           fetchJson<LemmaMap>('data/lemma-map.json'),
+          fetchJson<BasicLevelsData>('data/basic-levels.json').catch(() => ({
+            zk: [],
+            academic: [],
+          })),
           fetchJson<WordbookMeta[]>('data/wordbooks/index.json'),
           fetchJson<Omit<PassageItem, 'source'>[]>('data/passages/hku-curated.json'),
         ]);
@@ -190,6 +215,8 @@ export const VocabProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         setCustomPassages(savedCustomPassages);
         setDictCore(dictData);
         setLemmaMap(lemmaData);
+        setZkSet(new Set(basicLevelsData.zk || []));
+        setAcademicSet(new Set(basicLevelsData.academic || []));
         setBuiltInBookMetas(booksIndex);
         setLoadedBuiltInBooks(builtInMap);
         setCuratedPassages(
@@ -224,8 +251,19 @@ export const VocabProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [allBooks, settings.selectedBookIds]);
 
   const rankedWords = useMemo<RankedWord[]>(
-    () => rankWordsAcrossBooks(selectedBooks, dictCore),
-    [selectedBooks, dictCore]
+    () =>
+      rankWordsAcrossBooks(selectedBooks, dictCore, {
+        filterLevel: settings.vocabFilterLevel,
+        strategy: settings.rankingStrategy,
+        zkSet,
+        academicSet,
+      }),
+    [selectedBooks, dictCore, settings.vocabFilterLevel, settings.rankingStrategy, zkSet, academicSet]
+  );
+
+  const filteredBasicCount = useMemo(
+    () => countFilteredBasicWords(selectedBooks, dictCore, settings.vocabFilterLevel, zkSet),
+    [selectedBooks, dictCore, settings.vocabFilterLevel, zkSet]
   );
 
   const rankedWordMap = useMemo(() => {
@@ -236,9 +274,13 @@ export const VocabProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const activeBookWordSet = useMemo(() => {
     const s = new Set<string>();
-    for (const rw of rankedWords) s.add(rw.word);
+    for (const rw of rankedWords) {
+      if (!progressMap[rw.word]?.mastered) {
+        s.add(rw.word);
+      }
+    }
     return s;
-  }, [rankedWords]);
+  }, [rankedWords, progressMap]);
 
   const todayKey = getTodayDateStr();
   const todayCheckin = checkins[todayKey];
@@ -487,14 +529,37 @@ export const VocabProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [progressMap]
   );
 
+  const restoreProgressSnapshot = useCallback(
+    async (snapshot: WordProgress | undefined, wordKey: string) => {
+      const reverted: WordProgress = snapshot
+        ? snapshot
+        : {
+            word: wordKey,
+            card: null,
+            starred: false,
+            inExtraQueue: false,
+            mastered: false,
+            note: '',
+            contextSentence: '',
+            reviewCount: 0,
+            updatedAt: new Date().toISOString(),
+          };
+      setProgressMap((curr) => ({ ...curr, [wordKey]: reverted }));
+      await saveWordProgress(reverted);
+      showToast(`已撤销：${wordKey} 已恢复待学`);
+    },
+    [showToast]
+  );
+
   const markWordMastered = useCallback(
     async (word: string, mastered: boolean) => {
       const key = word.trim().toLowerCase();
+      if (!key) return;
       const existing = progressMap[key];
       const next: WordProgress = {
         word: key,
         card: existing?.card ?? null,
-        starred: existing?.starred ?? false,
+        starred: mastered ? false : existing?.starred ?? false,
         inExtraQueue: mastered ? false : existing?.inExtraQueue ?? false,
         mastered,
         note: existing?.note ?? '',
@@ -506,7 +571,90 @@ export const VocabProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       };
       setProgressMap((curr) => ({ ...curr, [key]: next }));
       await saveWordProgress(next);
-      showToast(mastered ? `已标记熟词：${key}` : `已重新纳入学习：${key}`);
+      if (mastered) {
+        const prevSnapshot = existing ? { ...existing } : undefined;
+        showToast(`已斩熟词：${key}（不占今日名额）`, {
+          label: '撤销',
+          onClick: () => void restoreProgressSnapshot(prevSnapshot, key),
+        });
+      } else {
+        showToast(`已移回待背列表：${key}`);
+      }
+    },
+    [progressMap, showToast, restoreProgressSnapshot]
+  );
+
+  const batchMarkWordsMastered = useCallback(
+    async (words: string[], mastered: boolean) => {
+      const unique = Array.from(
+        new Set(words.map((w) => w.trim().toLowerCase()).filter(Boolean))
+      );
+      if (unique.length === 0) return;
+
+      const nowIso = new Date().toISOString();
+      const snapshots = new Map<string, WordProgress | undefined>();
+      const updates: WordProgress[] = [];
+
+      for (const key of unique) {
+        const existing = progressMap[key];
+        snapshots.set(key, existing ? { ...existing } : undefined);
+        updates.push({
+          word: key,
+          card: existing?.card ?? null,
+          starred: mastered ? false : existing?.starred ?? false,
+          inExtraQueue: mastered ? false : existing?.inExtraQueue ?? false,
+          mastered,
+          note: existing?.note ?? '',
+          contextSentence: existing?.contextSentence ?? '',
+          contextPassageId: existing?.contextPassageId,
+          reviewCount: existing?.reviewCount ?? 0,
+          lastReviewedAt: existing?.lastReviewedAt,
+          updatedAt: nowIso,
+        });
+      }
+
+      setProgressMap((curr) => {
+        const nextMap = { ...curr };
+        for (const u of updates) nextMap[u.word] = u;
+        return nextMap;
+      });
+      await bulkSaveProgress(updates);
+
+      if (mastered) {
+        showToast(`已批量斩掉 ${unique.length} 个熟词（不占今日名额）`, {
+          label: '撤销',
+          onClick: () => {
+            void (async () => {
+              const revertTime = new Date().toISOString();
+              const revertItems: WordProgress[] = unique.map((key) => {
+                const snap = snapshots.get(key);
+                return (
+                  snap || {
+                    word: key,
+                    card: null,
+                    starred: false,
+                    inExtraQueue: false,
+                    mastered: false,
+                    note: '',
+                    contextSentence: '',
+                    reviewCount: 0,
+                    updatedAt: revertTime,
+                  }
+                );
+              });
+              setProgressMap((curr) => {
+                const nextMap = { ...curr };
+                for (const r of revertItems) nextMap[r.word] = r;
+                return nextMap;
+              });
+              await bulkSaveProgress(revertItems);
+              showToast(`已撤销批量斩词（${unique.length} 词已恢复）`);
+            })();
+          },
+        });
+      } else {
+        showToast(`已将 ${unique.length} 词移回待学队列`);
+      }
     },
     [progressMap, showToast]
   );
@@ -612,6 +760,7 @@ export const VocabProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         loadError,
         dictCore,
         lemmaMap,
+        zkSet,
         builtInBookMetas,
         allBooks,
         selectedBooks,
@@ -625,19 +774,23 @@ export const VocabProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         rankedWords,
         rankedWordMap,
         activeBookWordSet,
+        filteredBasicCount,
         dailyPlan,
         starredQueue,
         streakDays,
         syncStatus,
         syncMessage,
         toastMessage,
+        toastAction,
         showToast,
+        clearToast,
         updateSettings,
         reviewWord,
         toggleStarWord,
         toggleExtraQueueWord,
         updateWordNote,
         markWordMastered,
+        batchMarkWordsMastered,
         recordPassageCompleted,
         addCustomWordbook,
         removeCustomWordbook,

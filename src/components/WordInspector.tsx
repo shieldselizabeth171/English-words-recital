@@ -2,9 +2,11 @@ import React, { useEffect, useState } from 'react';
 import {
   BookOpen,
   Check,
+  CheckCheck,
   ExternalLink,
   Globe,
   Plus,
+  RotateCcw,
   Star,
   Volume2,
   X,
@@ -18,6 +20,7 @@ import {
   type ResolvedDictionaryResult,
 } from '../core/dictionaryService';
 import { previewReviewIntervals } from '../core/srsScheduler';
+import { isFilteredBasicWord } from '../core/wordbookRanker';
 import type { ReviewGrade } from '../types/vocab';
 import { Badge, Button, Card, EditorialRule, Input } from './ui';
 
@@ -41,6 +44,7 @@ export const WordInspector: React.FC<WordInspectorProps> = ({
 }) => {
   const {
     dictCore,
+    zkSet,
     customBooks,
     settings,
     progressMap,
@@ -48,6 +52,7 @@ export const WordInspector: React.FC<WordInspectorProps> = ({
     reviewWord,
     toggleStarWord,
     toggleExtraQueueWord,
+    markWordMastered,
     updateWordNote,
   } = useVocab();
 
@@ -70,6 +75,9 @@ export const WordInspector: React.FC<WordInspectorProps> = ({
   const progress = normalized ? progressMap[normalized] : undefined;
   const ranked = normalized ? rankedWordMap.get(normalized) : undefined;
   const intervals = previewReviewIntervals(progress?.card);
+  const isBaselineBasic = normalized
+    ? isFilteredBasicWord(normalized, dictCore, settings.vocabFilterLevel, zkSet)
+    : false;
 
   useEffect(() => {
     setGoogleTrans(null);
@@ -227,35 +235,66 @@ export const WordInspector: React.FC<WordInspectorProps> = ({
         </div>
       )}
 
-      {/* Quick Actions: Star + Extra Queue */}
-      <div className="grid grid-cols-2 gap-2">
-        <Button
-          variant={progress?.starred ? 'rose' : 'secondary'}
-          size="sm"
-          onClick={() => toggleStarWord(normalized, contextSentence, passageId)}
-          className="w-full"
-        >
-          <Star className={`w-3.5 h-3.5 ${progress?.starred ? 'fill-current' : ''}`} />
-          {progress?.starred ? '已在重点词本' : '加入重点词本'}
-        </Button>
+      {/* Quick Actions: Star + Extra Queue + Slash Known */}
+      <div className="space-y-2">
+        <div className="grid grid-cols-2 gap-2">
+          <Button
+            variant={progress?.starred ? 'rose' : 'secondary'}
+            size="sm"
+            onClick={() => toggleStarWord(normalized, contextSentence, passageId)}
+            className="w-full"
+          >
+            <Star className={`w-3.5 h-3.5 ${progress?.starred ? 'fill-current' : ''}`} />
+            {progress?.starred ? '已在重点词本' : '加入重点词本'}
+          </Button>
+
+          <Button
+            variant={progress?.inExtraQueue ? 'subtle' : 'secondary'}
+            size="sm"
+            onClick={() => toggleExtraQueueWord(normalized, contextSentence)}
+            className={
+              progress?.inExtraQueue
+                ? 'w-full border-[var(--accent-amber-border)] bg-[var(--accent-amber-bg)] text-[var(--accent-amber)]'
+                : 'w-full'
+            }
+          >
+            {progress?.inExtraQueue ? (
+              <Check className="w-3.5 h-3.5" />
+            ) : (
+              <Plus className="w-3.5 h-3.5" />
+            )}
+            {progress?.inExtraQueue ? '已在待背列表' : '加入待背列表'}
+          </Button>
+        </div>
 
         <Button
-          variant={progress?.inExtraQueue ? 'subtle' : 'secondary'}
-          size="sm"
-          onClick={() => toggleExtraQueueWord(normalized, contextSentence)}
+          variant="subtle"
+          size="xs"
+          onClick={() => void markWordMastered(normalized, !progress?.mastered)}
           className={
-            progress?.inExtraQueue
-              ? 'w-full border-[var(--accent-amber-border)] bg-[var(--accent-amber-bg)] text-[var(--accent-amber)]'
+            progress?.mastered
+              ? 'w-full border-[var(--accent-forest)]/40 bg-[var(--accent-forest-soft)]/60 text-[var(--accent-forest)]'
               : 'w-full'
           }
         >
-          {progress?.inExtraQueue ? (
-            <Check className="w-3.5 h-3.5" />
+          {progress?.mastered ? (
+            <>
+              <RotateCcw className="w-3.5 h-3.5" />
+              已斩熟词（不再推送）· 点击移回待背
+            </>
           ) : (
-            <Plus className="w-3.5 h-3.5" />
+            <>
+              <CheckCheck className="w-3.5 h-3.5 text-[var(--accent-forest)]" />
+              太简单 / 斩为熟词（不再推送）
+            </>
           )}
-          {progress?.inExtraQueue ? '已在待背列表' : '加入待背列表'}
         </Button>
+
+        {isBaselineBasic && !progress?.starred && !progress?.inExtraQueue && !progress?.mastered && (
+          <div className="text-[11px] rounded-[6px] bg-[var(--bg-paper)]/80 border border-[var(--border-hairline)] px-3 py-1.5 text-[var(--ink-secondary)] leading-relaxed">
+            当前起步档位已跳过此基础词 · 若遇熟词僻义可点上方「加入重点词本 / 待背列表」
+          </div>
+        )}
       </div>
 
       {/* Imported New Oxford Dictionary Block */}

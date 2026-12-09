@@ -4,15 +4,19 @@ import {
   Award,
   BookOpen,
   Calendar,
+  CheckCheck,
+  Compass,
   Layers,
   SlidersHorizontal,
   Sparkles,
 } from 'lucide-react';
 import { CheckinHeatmapChart, ForgettingCurveChart } from '../components/Charts';
+import { VocabFilterWorkbench, type WorkbenchTab } from '../components/VocabFilterWorkbench';
 import { Badge, Button, Card, EditorialRule } from '../components/ui';
 import { useVocab } from '../context/VocabContext';
 import { unpackDictEntry } from '../core/dictionaryService';
 import { computeForgettingCurveSeries, getTodayDateStr } from '../core/srsScheduler';
+import { VOCAB_FILTER_LEVELS } from '../core/wordbookRanker';
 import type { AppTab } from '../types/vocab';
 
 interface DashboardPageProps {
@@ -36,12 +40,24 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
     starredQueue,
     selectedBooks,
     rankedWords,
+    filteredBasicCount,
     dictCore,
     updateSettings,
     showToast,
   } = useVocab();
 
   const [showPlanAdjuster, setShowPlanAdjuster] = useState(false);
+  const [workbenchOpen, setWorkbenchOpen] = useState(false);
+  const [workbenchTab, setWorkbenchTab] = useState<WorkbenchTab>('batch');
+
+  const openWorkbench = (tab: WorkbenchTab) => {
+    setWorkbenchTab(tab);
+    setWorkbenchOpen(true);
+  };
+
+  const activeLevelMeta =
+    VOCAB_FILTER_LEVELS.find((l) => l.id === settings.vocabFilterLevel) ||
+    VOCAB_FILTER_LEVELS[2];
 
   const todayStr = getTodayDateStr();
   const todayRec = checkins[todayStr];
@@ -204,12 +220,17 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
                     DAY {Math.max(1, streakDays)}
                   </Badge>
                 </div>
-                <p className="text-xs text-[var(--ink-muted)]">
-                  已启用 {selectedBooks.map((b) => b.shortName).join(' + ') || '未选择词书'} · 交集高优队列共{' '}
+                  <p className="text-xs text-[var(--ink-muted)]">
+                  已启用 {selectedBooks.map((b) => b.shortName).join(' + ') || '未选择词书'} · 有效高优队列{' '}
                   <span className="font-mono tabular-nums text-[var(--ink-secondary)]">
                     {rankedWords.length.toLocaleString()}
                   </span>{' '}
                   词
+                  {filteredBasicCount > 0 && (
+                    <span className="text-[var(--accent-forest)]">
+                      （已跳过 {filteredBasicCount.toLocaleString()} 基础词）
+                    </span>
+                  )}
                 </p>
               </div>
 
@@ -414,12 +435,17 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
 
           <Card className="p-5 flex-1 space-y-3.5">
             <div className="flex items-start justify-between gap-2">
-              <div>
-                <h3 className="font-editorial text-lg font-medium text-[var(--ink-primary)]">
-                  今日高优交集词
-                </h3>
-                <p className="text-[11px] text-[var(--ink-muted)] mt-0.5">
-                  多考纲交集优先推送 · 港大核心高频词
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="font-editorial text-lg font-medium text-[var(--ink-primary)]">
+                    今日高优交集词
+                  </h3>
+                  <Badge variant="forest" mono className="text-[10px]">
+                    {activeLevelMeta.shortLabel} · 过滤 {filteredBasicCount.toLocaleString()} 词
+                  </Badge>
+                </div>
+                <p className="text-[11px] text-[var(--ink-muted)]">
+                  学术实用优先推送 · 港大核心高频词
                 </p>
               </div>
               <button
@@ -454,6 +480,27 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
                 太棒了！今日计划的单词已全部打卡完成，可以去阅读一篇港大面试短文巩固语感。
               </div>
             )}
+
+            <div className="flex items-center gap-2 pt-1 flex-wrap">
+              <Button
+                variant="subtle"
+                size="xs"
+                onClick={() => openWorkbench('batch')}
+                className="flex-1"
+              >
+                <CheckCheck className="w-3.5 h-3.5 text-[var(--accent-forest)]" />
+                批量速筛熟词
+              </Button>
+              <Button
+                variant="secondary"
+                size="xs"
+                onClick={() => openWorkbench('quiz')}
+                className="flex-1"
+              >
+                <Compass className="w-3.5 h-3.5 text-[var(--accent-amber)]" />
+                30 秒测档
+              </Button>
+            </div>
           </Card>
         </div>
       </section>
@@ -539,6 +586,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
           ))}
         </div>
       </Card>
+
+      <VocabFilterWorkbench
+        open={workbenchOpen}
+        initialTab={workbenchTab}
+        onClose={() => setWorkbenchOpen(false)}
+      />
     </div>
   );
 };

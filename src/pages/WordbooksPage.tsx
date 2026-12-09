@@ -1,16 +1,32 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { BookMarked, Check, Plus, Trash2, Upload } from 'lucide-react';
+import {
+  BookMarked,
+  Check,
+  CheckCheck,
+  Compass,
+  Plus,
+  SlidersHorizontal,
+  Trash2,
+  Upload,
+} from 'lucide-react';
 import { WordbookOverlapChart } from '../components/Charts';
-import { Badge, Button, Card, Input } from '../components/ui';
+import { VocabFilterWorkbench, type WorkbenchTab } from '../components/VocabFilterWorkbench';
+import { Badge, Button, Card, EditorialRule, Input, SegmentedTabs } from '../components/ui';
 import { useVocab } from '../context/VocabContext';
 import { unpackDictEntry } from '../core/dictionaryService';
-import { computeOverlapBreakdown, parseCustomWordbookFile } from '../core/wordbookRanker';
+import {
+  computeOverlapBreakdown,
+  parseCustomWordbookFile,
+  VOCAB_FILTER_LEVELS,
+} from '../core/wordbookRanker';
 
 export const WordbooksPage: React.FC = () => {
   const {
     allBooks,
     settings,
     rankedWords,
+    filteredBasicCount,
+    progressMap,
     dictCore,
     updateSettings,
     addCustomWordbook,
@@ -21,6 +37,18 @@ export const WordbooksPage: React.FC = () => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [customName, setCustomName] = useState('');
   const [importError, setImportError] = useState<string | null>(null);
+  const [workbenchOpen, setWorkbenchOpen] = useState(false);
+  const [workbenchTab, setWorkbenchTab] = useState<WorkbenchTab>('batch');
+
+  const openWorkbench = (tab: WorkbenchTab) => {
+    setWorkbenchTab(tab);
+    setWorkbenchOpen(true);
+  };
+
+  const masteredCount = useMemo(
+    () => Object.values(progressMap).filter((p) => p.mastered).length,
+    [progressMap]
+  );
 
   const selectedSet = useMemo(() => new Set(settings.selectedBookIds), [settings.selectedBookIds]);
 
@@ -83,6 +111,113 @@ export const WordbooksPage: React.FC = () => {
           <div className="text-[11px] text-[var(--ink-secondary)] mt-1">
             已联合 {settings.selectedBookIds.length} 本词书
           </div>
+        </div>
+      </Card>
+
+      {/* Smart Simple-Word Filtering & Ranking Strategy Card */}
+      <Card className="p-5 sm:p-6 space-y-5">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 flex-wrap">
+              <SlidersHorizontal className="w-4 h-4 text-[var(--accent-forest)]" />
+              <h2 className="font-editorial text-lg font-medium text-[var(--ink-primary)]">
+                智能过滤基础词与排序策略
+              </h2>
+            </div>
+            <p className="text-xs text-[var(--ink-secondary)]">
+              已自动过滤{' '}
+              <strong className="font-mono text-[var(--accent-forest)] tabular-nums">
+                {filteredBasicCount.toLocaleString()}
+              </strong>{' '}
+              个基础词，当前有效词书队列{' '}
+              <strong className="font-mono text-[var(--ink-primary)] tabular-nums">
+                {rankedWords.length.toLocaleString()}
+              </strong>{' '}
+              词
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap">
+            <Button variant="secondary" size="xs" onClick={() => openWorkbench('quiz')}>
+              <Compass className="w-3.5 h-3.5 text-[var(--accent-amber)]" />
+              30 秒自测定级
+            </Button>
+            <Button variant="primary" size="xs" onClick={() => openWorkbench('batch')}>
+              <CheckCheck className="w-3.5 h-3.5 text-[var(--band-accent)]" />
+              批量速筛熟词
+            </Button>
+            <Button variant="subtle" size="xs" onClick={() => openWorkbench('mastered')}>
+              已斩熟词 ({masteredCount})
+            </Button>
+          </div>
+        </div>
+
+        {/* 4 Baseline Tiers */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          {VOCAB_FILTER_LEVELS.map((tier) => {
+            const active = settings.vocabFilterLevel === tier.id;
+            return (
+              <button
+                key={tier.id}
+                type="button"
+                onClick={() => {
+                  void updateSettings({ vocabFilterLevel: tier.id });
+                  showToast(`已切换起步过滤档位：${tier.label}`);
+                }}
+                className={`btn-tactile text-left p-3.5 rounded-[6px] border cursor-pointer flex flex-col justify-between gap-2 ${
+                  active
+                    ? 'bg-[var(--accent-forest-soft)]/60 border-[var(--accent-forest)]'
+                    : 'bg-[var(--bg-elevated)] border-[var(--border-hairline)] hover:border-[var(--border-strong)]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1.5">
+                  <Badge variant={active ? 'forest-solid' : 'neutral'} mono>
+                    {tier.badge}
+                  </Badge>
+                  <span
+                    className={`w-4 h-4 rounded-[4px] flex items-center justify-center border ${
+                      active
+                        ? 'bg-[var(--band-bg)] border-[var(--accent-forest)] text-[var(--band-ink)]'
+                        : 'border-[var(--border-strong)] bg-[var(--bg-surface)]'
+                    }`}
+                  >
+                    {active && <Check className="w-3 h-3" />}
+                  </span>
+                </div>
+                <div>
+                  <div className="text-xs sm:text-[13px] font-semibold text-[var(--ink-primary)]">
+                    {tier.label}
+                  </div>
+                  <p className="text-[11px] text-[var(--ink-secondary)] mt-1 leading-relaxed">
+                    {tier.desc}
+                  </p>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        <EditorialRule />
+
+        {/* Ranking Strategy Toggle */}
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+          <div className="space-y-0.5">
+            <div className="text-xs font-semibold text-[var(--ink-primary)]">
+              同重合度词书排序偏好
+            </div>
+            <p className="text-[11px] text-[var(--ink-muted)]">
+              「学术实用优先」重点推雅思/托福/港大高复用词；「进阶拔高优先」优先推送中高难度词汇。
+            </p>
+          </div>
+          <SegmentedTabs
+            variant="forest"
+            value={settings.rankingStrategy}
+            onChange={(strategy) => void updateSettings({ rankingStrategy: strategy })}
+            items={[
+              { id: 'academic-roi', label: '学术实用优先' },
+              { id: 'challenge-first', label: '进阶拔高优先' },
+            ]}
+          />
         </div>
       </Card>
 
@@ -235,7 +370,9 @@ export const WordbooksPage: React.FC = () => {
               当前最高优先级词汇预览（Top 12）
             </h3>
             <span className="font-mono-label text-[10px] text-[var(--ink-muted)]">
-              BY OVERLAP + FREQUENCY
+              {settings.rankingStrategy === 'challenge-first'
+                ? 'OVERLAP + CHALLENGE PRIORITY'
+                : 'OVERLAP + ACADEMIC ROI'}
             </span>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -273,6 +410,12 @@ export const WordbooksPage: React.FC = () => {
           </div>
         </Card>
       </div>
+
+      <VocabFilterWorkbench
+        open={workbenchOpen}
+        initialTab={workbenchTab}
+        onClose={() => setWorkbenchOpen(false)}
+      />
     </div>
   );
 };

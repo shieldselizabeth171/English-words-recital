@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  CheckCheck,
   CheckCircle2,
   Eye,
   Globe,
@@ -44,6 +45,7 @@ export const FlashcardModePage: React.FC<FlashcardModePageProps> = ({
     rankedWordMap,
     reviewWord,
     toggleStarWord,
+    markWordMastered,
     updateWordNote,
   } = useVocab();
 
@@ -106,6 +108,13 @@ export const FlashcardModePage: React.FC<FlashcardModePageProps> = ({
     }
   };
 
+  const handleSlashWord = async () => {
+    if (!currentWord) return;
+    await markWordMastered(currentWord, true);
+    setRevealed(false);
+    setCursor(0);
+  };
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
@@ -121,6 +130,10 @@ export const FlashcardModePage: React.FC<FlashcardModePageProps> = ({
       }
       if (e.key.toLowerCase() === 's') {
         void toggleStarWord(currentWord);
+      }
+      if (e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        void handleSlashWord();
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -203,14 +216,25 @@ export const FlashcardModePage: React.FC<FlashcardModePageProps> = ({
               ))}
             </div>
 
-            <Button
-              variant={currentProgress?.starred ? 'rose' : 'secondary'}
-              size="xs"
-              onClick={() => toggleStarWord(currentWord)}
-            >
-              <Star className={`w-3.5 h-3.5 ${currentProgress?.starred ? 'fill-current' : ''}`} />
-              {currentProgress?.starred ? '重点词' : '收藏重点'}
-            </Button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <Button
+                variant="subtle"
+                size="xs"
+                onClick={() => void handleSlashWord()}
+                title="太简单，永久跳过且不占今日新词名额（快捷键 K）"
+              >
+                <CheckCheck className="w-3.5 h-3.5 text-[var(--accent-forest)]" />
+                太简单 / 斩
+              </Button>
+              <Button
+                variant={currentProgress?.starred ? 'rose' : 'secondary'}
+                size="xs"
+                onClick={() => toggleStarWord(currentWord)}
+              >
+                <Star className={`w-3.5 h-3.5 ${currentProgress?.starred ? 'fill-current' : ''}`} />
+                {currentProgress?.starred ? '重点词' : '收藏重点'}
+              </Button>
+            </div>
           </div>
 
           {/* Headword & Pronunciation */}
@@ -257,7 +281,7 @@ export const FlashcardModePage: React.FC<FlashcardModePageProps> = ({
 
           {/* Reveal Area */}
           {!revealed ? (
-            <div className="pt-2 flex flex-col items-center gap-2">
+            <div className="pt-2 flex flex-col items-center gap-2.5">
               <Button
                 variant="primary"
                 size="lg"
@@ -267,6 +291,9 @@ export const FlashcardModePage: React.FC<FlashcardModePageProps> = ({
                 <Eye className="w-4 h-4" />
                 查看释义（空格键）
               </Button>
+              <span className="font-mono text-[10.5px] text-[var(--ink-muted)]">
+                认识可直接点右上「太简单 / 斩」或按 K 跳过
+              </span>
             </div>
           ) : (
             <div className="space-y-4 animate-fade-in">
@@ -374,7 +401,7 @@ export const FlashcardModePage: React.FC<FlashcardModePageProps> = ({
               </div>
 
               <div className="font-mono text-[10.5px] text-center text-[var(--ink-muted)] flex items-center justify-center gap-1.5">
-                <RotateCcw className="w-3 h-3" /> SPACE 翻面 · 1-4 评分 · S 收藏重点
+                <RotateCcw className="w-3 h-3" /> SPACE 翻面 · 1-4 评分 · S 收藏 · K 斩熟词
               </div>
             </div>
           )}

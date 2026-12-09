@@ -215,6 +215,8 @@ async function main() {
   // Header: word,phonetic,definition,translation,pos,collins,oxford,tag,bnc,frq,exchange,detail,audio
   const dictCore = {};
   const lemmaMap = {};
+  const zkWordsSet = new Set();
+  const academicWordsSet = new Set();
 
   let keptCount = 0;
   for (let i = 1; i < lines.length; i++) {
@@ -265,6 +267,13 @@ async function main() {
       exchange,
     ];
     keptCount++;
+
+    if (/\bzk\b/.test(tag)) {
+      zkWordsSet.add(w);
+    }
+    if (/\b(toefl|cet6)\b/.test(tag)) {
+      academicWordsSet.add(w);
+    }
 
     // Build reverse lemmatization map from exchange field
     // Format: "d:perceived/p:perceived/3:perceives/i:perceiving/s:cats/r:bigger/t:biggest/0:base"
@@ -340,15 +349,38 @@ async function main() {
     });
   }
 
+  // Also mark words appearing in at least 2 of the academic syllabus books
+  const academicBookHits = new Map();
+  for (const acadId of ['ielts-core', 'toefl', 'cet6', 'tem4', 'tem8']) {
+    for (const w of bookWordLists.get(acadId) || []) {
+      if (dictCore[w]) {
+        academicBookHits.set(w, (academicBookHits.get(w) || 0) + 1);
+      }
+    }
+  }
+  for (const [w, hits] of academicBookHits.entries()) {
+    if (hits >= 2) academicWordsSet.add(w);
+  }
+
+  const basicLevels = {
+    zk: Array.from(zkWordsSet).filter((w) => Boolean(dictCore[w])).sort(),
+    academic: Array.from(academicWordsSet)
+      .filter((w) => Boolean(dictCore[w]) && !zkWordsSet.has(w))
+      .sort(),
+  };
+
   await fs.writeFile(path.join(BOOKS_DIR, 'index.json'), JSON.stringify(indexList, null, 2), 'utf8');
   await fs.writeFile(path.join(OUT_DIR, 'dict-core.json'), JSON.stringify(dictCore), 'utf8');
   await fs.writeFile(path.join(OUT_DIR, 'lemma-map.json'), JSON.stringify(prunedLemmaMap), 'utf8');
+  await fs.writeFile(path.join(OUT_DIR, 'basic-levels.json'), JSON.stringify(basicLevels), 'utf8');
 
   const dictSizeKB = ((await fs.stat(path.join(OUT_DIR, 'dict-core.json'))).size / 1024).toFixed(1);
   const lemmaSizeKB = ((await fs.stat(path.join(OUT_DIR, 'lemma-map.json'))).size / 1024).toFixed(1);
+  const levelsSizeKB = ((await fs.stat(path.join(OUT_DIR, 'basic-levels.json'))).size / 1024).toFixed(1);
   console.log(`\nDone!`);
   console.log(`- dict-core.json: ${Object.keys(dictCore).length} entries (${keptCount} ECDICT + ${fallbackAdded} fallback), ${dictSizeKB} KB`);
   console.log(`- lemma-map.json: ${Object.keys(prunedLemmaMap).length} inflection mappings, ${lemmaSizeKB} KB`);
+  console.log(`- basic-levels.json: zk=${basicLevels.zk.length}, academic=${basicLevels.academic.length}, ${levelsSizeKB} KB`);
   console.log(`- Built-in wordbooks: ${indexList.map((b) => `${b.shortName}(${b.wordCount})`).join(', ')}`);
 }
 

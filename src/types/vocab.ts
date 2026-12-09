@@ -102,11 +102,28 @@ export interface CheckinRecord {
   updatedAt: string;
 }
 
+export type VocabFilterLevel = 'none' | 'zk-basic' | 'highschool' | 'academic';
+export type RankingStrategy = 'academic-roi' | 'challenge-first';
+
+export interface BasicLevelsData {
+  zk: string[];
+  academic: string[];
+}
+
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
+
 export interface UserSettings {
   selectedBookIds: string[];
   dailyNewLimit: number;
   /** null means auto-calculated by SRS; number means user manually overrode daily review cap */
   dailyReviewLimitOverride: number | null;
+  /** Baseline auto-filter tier to skip already-known elementary words */
+  vocabFilterLevel: VocabFilterLevel;
+  /** Ordering strategy for remaining words within each book overlap tier */
+  rankingStrategy: RankingStrategy;
   preferredAccent: 'uk' | 'us';
   theme: 'light' | 'dark';
   highlightMode: 'today' | 'all-books' | 'clean';

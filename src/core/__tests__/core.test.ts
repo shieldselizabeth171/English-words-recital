@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { getDefaultSettings } from '../../storage/db';
-import { mergeSyncPayloads } from '../../storage/gistSync';
+import { mergeSyncPayloads, stripLocalOnlySettings } from '../../storage/gistSync';
 import type { CompactDictMap, SyncPayload, WordbookData, WordProgress } from '../../types/vocab';
 import {
   applyWordReview,
@@ -9,13 +9,23 @@ import {
   computeStreak,
 } from '../srsScheduler';
 import { resolveLemma, tokenizePassage } from '../textTokenizer';
-import { parseCustomWordbookFile, rankWordsAcrossBooks } from '../wordbookRanker';
+import {
+  isFilteredBasicWord,
+  parseCustomWordbookFile,
+  PLACEMENT_QUIZ_BANDS,
+  rankWordsAcrossBooks,
+  recommendFilterLevelFromQuiz,
+} from '../wordbookRanker';
 
 const mockDict: CompactDictMap = {
   perceive: ['pəˈsiːv', 'pərˈsiːv', 'v. 察觉，理解', 'to notice or realize', 1200, 1100, 4, 1, 'd:perceived/p:perceived/i:perceiving'],
   resilient: ['rɪˈzɪliənt', 'rɪˈzɪliənt', 'adj. 有韧性的', 'able to recover quickly', 4200, 3900, 3, 0, ''],
   ephemeral: ['ɪˈfemərəl', 'ɪˈfemərəl', 'adj. 短暂的', 'lasting for a very short time', 14000, 13000, 1, 0, ''],
   abandon: ['əˈbændən', 'əˈbændən', 'v. 放弃', 'to leave completely', 1500, 1400, 4, 1, ''],
+  able: ['ˈeɪbl', 'ˈeɪbl', 'adj. 能够的', 'having power or skill', 280, 290, 5, 1, ''],
+  capacity: ['kəˈpæsəti', 'kəˈpæsəti', 'n. 容量，能力', 'the ability to hold or produce', 1700, 1800, 4, 1, ''],
+  advocate: ['ˈædvəkeɪt', 'ˈædvəkeɪt', 'v. 提倡，拥护', 'to publicly support', 2700, 2600, 3, 1, ''],
+  scrutiny: ['ˈskruːtəni', 'ˈskruːtəni', 'n. 仔细审查', 'critical observation', 6800, 6900, 2, 0, ''],
 };
 
 describe('Multi-wordbook intersection priority ranker', () => {
@@ -47,10 +57,90 @@ describe('Multi-wordbook intersection priority ranker', () => {
     expect(ranked[0].matchedBookNames).toEqual(['高考', '雅思']);
     // Elementary function word 'and' must be demoted below substantive words
     expect(ranked[ranked.length - 1].word).toBe('and');
-    // Single-book high-freq word comes before single-book rare word
+    // Single-book high-ROI word comes before single-book ultra-rare word
     const abandonIdx = ranked.findIndex((r) => r.word === 'abandon');
     const ephemeralIdx = ranked.findIndex((r) => r.word === 'ephemeral');
     expect(abandonIdx).toBeLessThan(ephemeralIdx);
+  });
+
+  it('filters elementary/zk/high-frequency words according to VocabFilterLevel', () => {
+    const zkSet = new Set(['able', 'abandon']);
+    expect(isFilteredBasicWord('able', mockDict, 'none', zkSet)).toBe(false);
+    expect(isFilteredBasicWord('able', mockDict, 'zk-basic', zkSet)).toBe(true);
+    expect(isFilteredBasicWord('perceive', mockDict, 'zk-basic', zkSet)).toBe(false);
+    // perceive has rank 1100 <= 1500 -> skipped in highschool & academic tiers
+    expect(isFilteredBasicWord('perceive', mockDict, 'highschool', zkSet)).toBe(true);
+    // capacity has rank 1700 (between 1501 and 2500) -> kept in highschool, skipped in academic
+    expect(isFilteredBasicWord('capacity', mockDict, 'highschool', zkSet)).toBe(false);
+    expect(isFilteredBasicWord('capacity', mockDict, 'academic', zkSet)).toBe(true);
+    // advocate (2600) and scrutiny (6800) remain across all tiers
+    expect(isFilteredBasicWord('advocate', mockDict, 'academic', zkSet)).toBe(false);
+
+    const book: WordbookData = {
+      id: 'test',
+      name: 'Test',
+      shortName: 'T',
+      category: 'Test',
+      description: '',
+      color: '#000',
+      wordCount: 5,
+      words: ['and', 'able', 'perceive', 'capacity', 'advocate'],
+    };
+
+    const hsRanked = rankWordsAcrossBooks([book], mockDict, {
+      filterLevel: 'highschool',
+      strategy: 'academic-roi',
+      zkSet,
+    }).map((r) => r.word);
+    expect(hsRanked).not.toContain('and');
+    expect(hsRanked).not.toContain('able');
+    expect(hsRanked).not.toContain('perceive');
+    expect(hsRanked).toContain('capacity');
+    expect(hsRanked).toContain('advocate');
+
+    const acadRanked = rankWordsAcrossBooks([book], mockDict, {
+      filterLevel: 'academic',
+      strategy: 'academic-roi',
+      zkSet,
+    }).map((r) => r.word);
+    expect(acadRanked).toEqual(['advocate']);
+  });
+
+  it('switches ordering between academic-roi and challenge-first strategies', () => {
+    const book: WordbookData = {
+      id: 'test',
+      name: 'Test',
+      shortName: 'T',
+      category: 'Test',
+      description: '',
+      color: '#000',
+      wordCount: 8,
+      words: ['z1', 'z2', 'z3', 'advocate', 'scrutiny', 'z6', 'z7', 'z8'],
+    };
+
+    const roiRanked = rankWordsAcrossBooks([book], mockDict, {
+      filterLevel: 'highschool',
+      strategy: 'academic-roi',
+    }).map((r) => r.word);
+    expect(roiRanked.indexOf('advocate')).toBeLessThan(roiRanked.indexOf('scrutiny'));
+
+    const challengeRanked = rankWordsAcrossBooks([book], mockDict, {
+      filterLevel: 'highschool',
+      strategy: 'challenge-first',
+    }).map((r) => r.word);
+    expect(challengeRanked.indexOf('scrutiny')).toBeLessThan(challengeRanked.indexOf('advocate'));
+  });
+
+  it('recommends appropriate filter levels across all 4 placement quiz tiers', () => {
+    const b1 = PLACEMENT_QUIZ_BANDS[0].words;
+    const b2 = PLACEMENT_QUIZ_BANDS[1].words;
+    const b3 = PLACEMENT_QUIZ_BANDS[2].words;
+    const b4 = PLACEMENT_QUIZ_BANDS[3].words;
+
+    expect(recommendFilterLevelFromQuiz(new Set(b1.slice(0, 2))).level).toBe('none');
+    expect(recommendFilterLevelFromQuiz(new Set([...b1, ...b2.slice(0, 2)])).level).toBe('zk-basic');
+    expect(recommendFilterLevelFromQuiz(new Set([...b1, ...b2, ...b3.slice(0, 2)])).level).toBe('highschool');
+    expect(recommendFilterLevelFromQuiz(new Set([...b1, ...b2, ...b3, ...b4])).level).toBe('academic');
   });
 
   it('parses custom CSV and TXT wordbooks cleanly', () => {
@@ -105,6 +195,36 @@ describe('FSRS scheduler & flexible daily review limit', () => {
     expect(starredDrill).toEqual(['ephemeral']);
   });
 
+  it('excludes slashed (mastered) words from dailyPlan and backfills up to dailyNewLimit', () => {
+    const now = new Date('2026-12-09T10:00:00Z');
+    const ranked = [
+      { word: 'capacity', score: 2000, matchedBookIds: ['gk'], matchedBookNames: ['高考'], overlapCount: 1, frequencyScore: 100 },
+      { word: 'advocate', score: 1990, matchedBookIds: ['gk'], matchedBookNames: ['高考'], overlapCount: 1, frequencyScore: 95 },
+      { word: 'scrutiny', score: 1980, matchedBookIds: ['gk'], matchedBookNames: ['高考'], overlapCount: 1, frequencyScore: 90 },
+    ];
+    const progressMap: Record<string, WordProgress> = {
+      capacity: {
+        word: 'capacity',
+        card: null,
+        starred: false,
+        inExtraQueue: false,
+        mastered: true,
+        note: '',
+        contextSentence: '',
+        reviewCount: 0,
+        updatedAt: now.toISOString(),
+      },
+    };
+    const settings = {
+      ...getDefaultSettings(),
+      dailyNewLimit: 2,
+    };
+
+    const plan = buildDailyPlan(settings, progressMap, ranked, undefined, now);
+    expect(plan.newWords).toEqual(['advocate', 'scrutiny']);
+    expect(plan.newWords).not.toContain('capacity');
+  });
+
   it('computes continuous streak accurately', () => {
     const now = new Date('2026-12-09T12:00:00');
     const streak = computeStreak(
@@ -145,10 +265,20 @@ describe('Paragraph tokenizer & lemmatization', () => {
 
 describe('GitHub Gist cross-device merge', () => {
   it('merges concurrent iPhone and iPad study records without losing check-in counts or notes', () => {
+    const syncable = stripLocalOnlySettings({
+      ...getDefaultSettings(),
+      vocabFilterLevel: 'academic',
+      rankingStrategy: 'challenge-first',
+      llmApiKey: 'secret-should-not-sync',
+    });
+    expect(syncable.vocabFilterLevel).toBe('academic');
+    expect(syncable.rankingStrategy).toBe('challenge-first');
+    expect(syncable.llmApiKey).toBeUndefined();
+
     const local: SyncPayload = {
       version: 1,
       exportedAt: '2026-12-09T09:00:00Z',
-      settings: { dailyNewLimit: 20, updatedAt: '2026-12-09T09:00:00Z' },
+      settings: { dailyNewLimit: 20, vocabFilterLevel: 'zk-basic', updatedAt: '2026-12-09T09:00:00Z' },
       progress: {
         perceive: {
           word: 'perceive',
@@ -180,7 +310,12 @@ describe('GitHub Gist cross-device merge', () => {
     const remote: SyncPayload = {
       version: 1,
       exportedAt: '2026-12-09T10:00:00Z',
-      settings: { dailyNewLimit: 25, updatedAt: '2026-12-09T10:00:00Z' },
+      settings: {
+        dailyNewLimit: 25,
+        vocabFilterLevel: 'academic',
+        rankingStrategy: 'challenge-first',
+        updatedAt: '2026-12-09T10:00:00Z',
+      },
       progress: {
         perceive: {
           word: 'perceive',
@@ -211,6 +346,8 @@ describe('GitHub Gist cross-device merge', () => {
 
     const merged = mergeSyncPayloads(local, remote);
     expect(merged.settings.dailyNewLimit).toBe(25);
+    expect(merged.settings.vocabFilterLevel).toBe('academic');
+    expect(merged.settings.rankingStrategy).toBe('challenge-first');
     expect(merged.progress.perceive.reviewCount).toBe(3);
     expect(merged.progress.perceive.note).toBe('iPhone note');
     expect(merged.progress.perceive.contextSentence).toBe('We perceive reality.');

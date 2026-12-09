@@ -1,12 +1,12 @@
-import type { CompactDictMap, RankedWord, WordbookData } from '../types/vocab';
+import type {
+  CompactDictMap,
+  CompactDictTuple,
+  RankedWord,
+  RankingStrategy,
+  VocabFilterLevel,
+  WordbookData,
+} from '../types/vocab';
 
-/**
- * Multi-wordbook intersection priority ranker.
- *
- * When a learner selects multiple wordbooks (e.g. Gaokao 3500 + IELTS Core + TOEFL),
- * words appearing across MORE selected books are strictly prioritized first,
- * then ranked by in-book frequency/order + Oxford 3000 / Collins / BNC / FRQ importance.
- */
 /**
  * Ultra-basic A1 elementary function words that high school / HKU candidates already know.
  * Demoting them keeps substantive, high-ROI academic & exam vocabulary at the top of daily queues.
@@ -31,11 +31,137 @@ const ELEMENTARY_FUNCTION_WORDS = new Set([
   'would', 'shall', 'because', 'while', 'during', 'between', 'through', 'without', 'within',
 ]);
 
+export interface VocabFilterLevelMeta {
+  id: VocabFilterLevel;
+  label: string;
+  shortLabel: string;
+  badge: string;
+  desc: string;
+}
+
+export const VOCAB_FILTER_LEVELS: VocabFilterLevelMeta[] = [
+  {
+    id: 'none',
+    label: '全量考纲',
+    shortLabel: '全量',
+    badge: 'ALL',
+    desc: '保留词书内全部实词，仅将极基础虚词沉底',
+  },
+  {
+    id: 'zk-basic',
+    label: '初中起步',
+    shortLabel: '过中考',
+    badge: 'SKIP ZK',
+    desc: '自动跳过中考 1,600 核心基础词，避免零基础词霸屏',
+  },
+  {
+    id: 'highschool',
+    label: '高中进阶（推荐）',
+    shortLabel: '高中进阶',
+    badge: 'RECOMMENDED',
+    desc: '跳过中考 + 语料前 1,500 最常见基础词，直奔高中与雅思黄金实词',
+  },
+  {
+    id: 'academic',
+    label: '港大冲刺',
+    shortLabel: '港大冲刺',
+    badge: 'ADVANCED',
+    desc: '跳过中考 + 语料前 2,500 常用词，专注中高阶学术与思辨词汇',
+  },
+];
+
+export interface PlacementQuizBand {
+  band: 1 | 2 | 3 | 4;
+  title: string;
+  subtitle: string;
+  words: string[];
+}
+
+export const PLACEMENT_QUIZ_BANDS: PlacementQuizBand[] = [
+  {
+    band: 1,
+    title: '01 · 初中基础词汇',
+    subtitle: '中考核心底盘',
+    words: ['ability', 'achieve', 'environment', 'suggest'],
+  },
+  {
+    band: 2,
+    title: '02 · 高中高频基础',
+    subtitle: '常见高一二词汇',
+    words: ['acquire', 'capacity', 'debate', 'finance'],
+  },
+  {
+    band: 3,
+    title: '03 · 高中进阶与雅思核心',
+    subtitle: '港大论述高频实词',
+    words: ['advocate', 'dilemma', 'exploit', 'violate'],
+  },
+  {
+    band: 4,
+    title: '04 · 港大高阶学术思辨',
+    subtitle: '高分面试与外刊表达',
+    words: ['pragmatic', 'scrutiny', 'ambiguous', 'exacerbate'],
+  },
+];
+
+export function getBestCorpusRank(tuple: CompactDictTuple | undefined): number {
+  if (!tuple) return 0;
+  const bnc = tuple[4] || 0;
+  const frq = tuple[5] || 0;
+  if (bnc > 0 && frq > 0) return Math.min(bnc, frq);
+  return bnc > 0 ? bnc : frq;
+}
+
+/**
+ * Determine whether a headword is filtered out by the user's selected baseline tier.
+ */
+export function isFilteredBasicWord(
+  word: string,
+  dictCore: CompactDictMap,
+  level: VocabFilterLevel,
+  zkSet?: Set<string>
+): boolean {
+  if (level === 'none') return false;
+  const clean = word.trim().toLowerCase();
+  if (!clean) return true;
+  if (clean.length <= 2 || ELEMENTARY_FUNCTION_WORDS.has(clean)) return true;
+  if (zkSet?.has(clean)) return true;
+  if (level === 'zk-basic') return false;
+
+  const rank = getBestCorpusRank(dictCore[clean]);
+  if (level === 'highschool') {
+    return rank > 0 && rank <= 1500;
+  }
+  // 'academic'
+  return rank > 0 && rank <= 2500;
+}
+
+export interface RankWordsOptions {
+  filterLevel?: VocabFilterLevel;
+  strategy?: RankingStrategy;
+  zkSet?: Set<string>;
+  academicSet?: Set<string>;
+}
+
+/**
+ * Multi-wordbook intersection priority ranker.
+ *
+ * When a learner selects multiple wordbooks (e.g. Gaokao 3500 + IELTS Core + TOEFL),
+ * words appearing across MORE selected books are strictly prioritized first,
+ * then scored by academic ROI (sweet spot rank ~2800 + Collins 2-4 + academic crossover)
+ * or challenge-first progression while excluding baseline-filtered basic words.
+ */
 export function rankWordsAcrossBooks(
   selectedBooks: WordbookData[],
-  dictCore: CompactDictMap
+  dictCore: CompactDictMap,
+  options?: RankWordsOptions
 ): RankedWord[] {
   if (selectedBooks.length === 0) return [];
+
+  const filterLevel = options?.filterLevel ?? 'none';
+  const strategy = options?.strategy ?? 'academic-roi';
+  const zkSet = options?.zkSet;
+  const academicSet = options?.academicSet;
 
   interface Accumulator {
     matchedBookIds: string[];
@@ -73,27 +199,46 @@ export function rankWordsAcrossBooks(
   const ranked: RankedWord[] = [];
 
   for (const [word, acc] of map.entries()) {
+    if (isFilteredBasicWord(word, dictCore, filterLevel, zkSet)) {
+      continue;
+    }
+
     const overlapCount = acc.matchedBookIds.length;
     const avgBookOrderScore =
       acc.inBookScores.reduce((sum, v) => sum + v, 0) / acc.inBookScores.length;
 
     const tuple = dictCore[word];
+    const rank = getBestCorpusRank(tuple);
+    const collins = tuple ? tuple[6] || 0 : 0;
+
     let frequencyScore = 0;
     if (tuple) {
-      const bnc = tuple[4] || 0;
-      const frq = tuple[5] || 0;
-      const collins = tuple[6] || 0;
-      const oxford = tuple[7] || 0;
-
-      // Oxford 3000 core bonus
-      if (oxford === 1) frequencyScore += 90;
-      // Collins star rating (1..5 -> 25..125)
-      if (collins > 0) frequencyScore += collins * 25;
-      // Corpus rank bonus (higher frequency = lower rank number)
-      const bestCorpusRank =
-        bnc > 0 && frq > 0 ? Math.min(bnc, frq) : bnc > 0 ? bnc : frq;
-      if (bestCorpusRank > 0) {
-        frequencyScore += Math.max(0, 140 - Math.log2(bestCorpusRank + 1) * 10);
+      if (strategy === 'challenge-first') {
+        const r = rank > 0 ? rank : 9500;
+        const dist = Math.abs(Math.log2(Math.max(1, r)) - Math.log2(7500));
+        const freq = Math.max(0, 125 - dist * 35);
+        const collinsBonus = collins === 1 || collins === 2 ? 45 : collins === 3 ? 25 : 0;
+        const acadBonus = academicSet?.has(word) ? 55 : 0;
+        const basicPenalty = rank > 0 && rank <= 2000 ? -70 : 0;
+        frequencyScore = freq + collinsBonus + acadBonus + basicPenalty;
+      } else {
+        // 'academic-roi' (default): peak around rank 2800 (substantive academic & HKU words)
+        const r = rank > 0 ? rank : 7000;
+        const dist = Math.abs(Math.log2(Math.max(1, r)) - Math.log2(2800));
+        const freq = Math.max(0, 125 - dist * 40);
+        const collinsBonus =
+          collins === 3 || collins === 4
+            ? 45
+            : collins === 2
+              ? 35
+              : collins === 1
+                ? 15
+                : collins === 5
+                  ? 10
+                  : 0;
+        const acadBonus = academicSet?.has(word) ? 55 : 0;
+        const ultraBasicPenalty = rank > 0 && rank <= 1000 ? -60 : 0;
+        frequencyScore = freq + collinsBonus + acadBonus + ultraBasicPenalty;
       }
     }
 
@@ -121,6 +266,79 @@ export function rankWordsAcrossBooks(
   });
 
   return ranked;
+}
+
+/**
+ * Count how many unique words across selectedBooks are filtered out by the given baseline tier.
+ */
+export function countFilteredBasicWords(
+  selectedBooks: WordbookData[],
+  dictCore: CompactDictMap,
+  level: VocabFilterLevel,
+  zkSet?: Set<string>
+): number {
+  if (level === 'none' || selectedBooks.length === 0) return 0;
+  const unique = new Set<string>();
+  for (const book of selectedBooks) {
+    for (const raw of book.words) {
+      const w = raw.trim().toLowerCase();
+      if (w) unique.add(w);
+    }
+  }
+  let count = 0;
+  for (const w of unique) {
+    if (isFilteredBasicWord(w, dictCore, level, zkSet)) {
+      count++;
+    }
+  }
+  return count;
+}
+
+/**
+ * Recommend an optimal baseline filter tier from the 30-second 16-word placement quiz.
+ */
+export function recommendFilterLevelFromQuiz(knownWords: Set<string>): {
+  level: VocabFilterLevel;
+  title: string;
+  reason: string;
+  bandScores: [number, number, number, number];
+} {
+  const scores = PLACEMENT_QUIZ_BANDS.map(
+    (b) => b.words.filter((w) => knownWords.has(w)).length
+  ) as [number, number, number, number];
+
+  const [b1, b2, b3, b4] = scores;
+
+  if (b1 < 3) {
+    return {
+      level: 'none',
+      title: '全量考纲起步',
+      reason: `初中基础组识别 ${b1}/4 词，建议保留全部词书词条以稳扎稳打。`,
+      bandScores: scores,
+    };
+  }
+  if (b2 < 3) {
+    return {
+      level: 'zk-basic',
+      title: '初中起步（跳过中考词）',
+      reason: `你已掌握初中核心词汇（${b1}/4），跳过中考 1,600 词后聚焦高中高频词收益最高。`,
+      bandScores: scores,
+    };
+  }
+  if (b3 < 3) {
+    return {
+      level: 'highschool',
+      title: '高中进阶（推荐）',
+      reason: `高中基础扎实（${b2}/4），跳过中考与前 1,500 常见基础词，直击港大论述核心词汇。`,
+      bandScores: scores,
+    };
+  }
+  return {
+    level: 'academic',
+    title: '港大冲刺（高阶学术）',
+    reason: `雅思与学术核心词掌握出色（进阶 ${b3}/4 · 学术 ${b4}/4），直接过滤前 2,500 常用词提速冲刺。`,
+    bandScores: scores,
+  };
 }
 
 /**
@@ -153,7 +371,8 @@ export function parseCustomWordbookFile(
   customName?: string
 ): WordbookData {
   const trimmed = rawText.trim();
-  const baseName = (customName || filename.replace(/\.(txt|csv|tsv|json)$/i, '')).trim() || '自定义词书';
+  const baseName =
+    (customName || filename.replace(/\.(txt|csv|tsv|json)$/i, '')).trim() || '自定义词书';
   const shortName = baseName.slice(0, 4);
   const words: string[] = [];
   const customEntries: Record<string, { zh?: string; en?: string; phonetic?: string }> = {};
@@ -206,7 +425,6 @@ export function parseCustomWordbookFile(
     for (const line of lines) {
       const clean = line.trim();
       if (!clean || clean.startsWith('#')) continue;
-      // Skip obvious CSV header
       if (/^(word|headword|单词)\s*[,\t]/i.test(clean)) continue;
 
       const sep = clean.includes('\t') ? '\t' : clean.includes(',') ? ',' : null;
@@ -217,7 +435,6 @@ export function parseCustomWordbookFile(
         const phonetic = parts[2] || '';
         addWord(w, zh, undefined, phonetic);
       } else {
-        // Space-separated: first token is word, rest optional meaning
         const match = clean.match(/^([A-Za-z][A-Za-z\-']*)(?:\s+(.+))?$/);
         if (match) {
           addWord(match[1], match[2]);

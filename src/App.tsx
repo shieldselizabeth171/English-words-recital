@@ -43,6 +43,8 @@ const AppShell: React.FC = () => {
     starredQueue,
     syncStatus,
     toastMessage,
+    toastAction,
+    clearToast,
     updateSettings,
     syncNow,
   } = useVocab();
@@ -252,8 +254,20 @@ const AppShell: React.FC = () => {
 
       {/* Archival Toast Feedback */}
       {toastMessage && (
-        <div className="fixed bottom-20 lg:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-[var(--band-bg)] text-[var(--band-ink)] border border-[var(--band-accent)]/45 text-xs font-medium shadow-md animate-fade-in whitespace-nowrap max-w-[90vw] truncate">
-          {toastMessage}
+        <div className="fixed bottom-20 lg:bottom-6 left-1/2 -translate-x-1/2 z-50 pl-4 pr-2.5 py-2 rounded-full bg-[var(--band-bg)] text-[var(--band-ink)] border border-[var(--band-accent)]/50 text-xs font-medium shadow-md animate-fade-in flex items-center gap-2.5 max-w-[92vw]">
+          <span className="truncate">{toastMessage}</span>
+          {toastAction && (
+            <button
+              type="button"
+              onClick={() => {
+                toastAction.onClick();
+                clearToast();
+              }}
+              className="btn-tactile shrink-0 px-2.5 py-0.5 rounded-full bg-[var(--band-accent)] text-[#1A1A17] text-[11px] font-semibold cursor-pointer hover:opacity-90"
+            >
+              {toastAction.label}
+            </button>
+          )}
         </div>
       )}
     </div>

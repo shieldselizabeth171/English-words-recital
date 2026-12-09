@@ -49,6 +49,8 @@ export function getDefaultSettings(): UserSettings {
     selectedBookIds: ['gaokao-3500', 'ielts-core'],
     dailyNewLimit: 20,
     dailyReviewLimitOverride: null,
+    vocabFilterLevel: 'highschool',
+    rankingStrategy: 'academic-roi',
     preferredAccent: 'uk',
     theme: 'light',
     highlightMode: 'today',
