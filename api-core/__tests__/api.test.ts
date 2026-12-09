@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { handleGeneratePassage, verifyServerWordCoverage } from '../generatePassage';
+import { extractArticleFromHtml, extractParagraphsFromHtmlFragment } from '../readabilityExtract';
 import { handleApiRequest } from '../router';
-import { consumeQuota, signQuotaToken, verifyQuotaToken } from '../rateLimit';
+import { consumeQuota, getBeijingDateString, signQuotaToken, verifyQuotaToken } from '../rateLimit';
 import { assertSafePublicUrl } from '../urlSafety';
+import workerEntry from '../../worker/src/index';
 
 describe('Serverless SSRF safety guard', () => {
   it('blocks localhost, private IPv4/IPv6, link-local metadata, and non-http protocols', () => {
@@ -159,5 +161,96 @@ describe('Server passage generator & coverage auto-repair', () => {
     expect(data.ok).toBe(true);
     expect(data.aiConfigured).toBe(true);
     expect(data.dailyLimit).toBe(5);
+  });
+
+  it('reflects same-origin workers.dev requests even when ALLOWED_ORIGINS lists another origin', async () => {
+    const req = new Request('https://lexicontext.demo.workers.dev/api/health', {
+      method: 'GET',
+      headers: { Origin: 'https://lexicontext.demo.workers.dev' },
+    });
+    const res = await handleApiRequest(req, {
+      ALLOWED_ORIGINS: 'https://shieldselizabeth171.github.io',
+      LLM_API_KEY: 'sk-test',
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe('https://lexicontext.demo.workers.dev');
+  });
+});
+
+describe('Cloudflare Worker full-stack entry & CPU-safe HTML extraction', () => {
+  it('serves same-day static daily-news.json via ASSETS binding and forwards SPA routes', async () => {
+    const today = getBeijingDateString();
+    const snapshot = {
+      generatedAt: new Date().toISOString(),
+      date: today,
+      articles: [{ id: 'a1', title: 'Sample News', content: 'Hello world', wordCount: 2 }],
+    };
+
+    const assetsFetch = vi.fn(async (input: RequestInfo | URL) => {
+      const targetUrl = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (targetUrl.endsWith('/data/daily-news.json')) {
+        return new Response(JSON.stringify(snapshot), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response('<html>SPA Shell</html>', {
+        status: 200,
+        headers: { 'Content-Type': 'text/html' },
+      });
+    });
+
+    const env = {
+      LLM_API_KEY: 'AQ.worker-key',
+      ALLOWED_ORIGINS: 'https://shieldselizabeth171.github.io',
+      ASSETS: { fetch: assetsFetch },
+    };
+
+    const newsReq = new Request('https://lexicontext.demo.workers.dev/api/news-feed', {
+      method: 'GET',
+      headers: { Origin: 'https://lexicontext.demo.workers.dev' },
+    });
+    const newsRes = await workerEntry.fetch(newsReq, env);
+    expect(newsRes.status).toBe(200);
+    expect(newsRes.headers.get('Access-Control-Allow-Origin')).toBe('https://lexicontext.demo.workers.dev');
+    expect(newsRes.headers.get('Cache-Control')).toContain('s-maxage=3600');
+    const newsBody = (await newsRes.json()) as { date: string; articles: unknown[] };
+    expect(newsBody.date).toBe(today);
+    expect(newsBody.articles).toHaveLength(1);
+
+    const spaReq = new Request('https://lexicontext.demo.workers.dev/reading', { method: 'GET' });
+    const spaRes = await workerEntry.fetch(spaReq, env);
+    expect(spaRes.status).toBe(200);
+    expect(await spaRes.text()).toBe('<html>SPA Shell</html>');
+  });
+
+  it('strips heavy inline script/style/svg blocks before linkedom parsing and extracts RSS HTML fragments cleanly', () => {
+    const noisyHtml = `
+      <!doctype html>
+      <html>
+        <head>
+          <style>.hero { color: red; }</style>
+          <script>window.__HUGE__ = "${'x'.repeat(2000)}";</script>
+        </head>
+        <body>
+          <svg viewBox="0 0 100 100"><path d="M0 0h100v100z"/></svg>
+          <article>
+            <h1>Resilient Urban Design Matters</h1>
+            <p>Urban planners across coastal regions are redesigning transit corridors to absorb extreme rainfall and stabilize public infrastructure.</p>
+            <p>Careful investment in shaded greenways strengthens ecological resilience while improving everyday neighborhood mobility for residents.</p>
+          </article>
+        </body>
+      </html>
+    `;
+    const extracted = extractArticleFromHtml(noisyHtml, 'https://example.com/article');
+    expect(extracted).not.toBeNull();
+    expect(extracted?.content).toContain('Urban planners across coastal regions');
+    expect(extracted?.content).not.toContain('window.__HUGE__');
+
+    const fragment =
+      '<p>Subscribe now</p><p>Scientists measured synchronized neural waves across sleeping volunteers using non-invasive sensors overnight.</p><p>The findings demonstrate how spaced intervals consolidate subtle academic vocabulary into durable long-term memory.</p>';
+    const paras = extractParagraphsFromHtmlFragment(fragment);
+    expect(paras).toHaveLength(2);
+    expect(paras[0]).toContain('Scientists measured synchronized neural waves');
   });
 });

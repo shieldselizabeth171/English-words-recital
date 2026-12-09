@@ -1,7 +1,9 @@
+# Optional API-only CLI deployment config (root wrangler.toml is the canonical full-stack Git integration config).
 name = "lexicontext-api"
 main = "src/index.ts"
 compatibility_date = "2026-03-01"
 compatibility_flags = ["nodejs_compat"]
+keep_vars = true
 
 [vars]
 LLM_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"

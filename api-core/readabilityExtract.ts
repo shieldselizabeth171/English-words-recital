@@ -24,18 +24,33 @@ function stripHtmlTags(raw: string): string {
     .replace(/&lt;/gi, '<')
     .replace(/&gt;/gi, '>')
     .replace(/&quot;/gi, '"')
-    .replace(/&#39;/gi, "'")
+    .replace(/&#39;|&apos;|&#x27;/gi, "'")
+    .replace(/&#8217;|&#x2019;|&rsquo;/gi, "'")
+    .replace(/&#8216;|&#x2018;|&lsquo;/gi, "'")
+    .replace(/&#8220;|&#x201c;|&ldquo;/gi, '"')
+    .replace(/&#8221;|&#x201d;|&rdquo;/gi, '"')
     .replace(/\s+/g, ' ')
     .trim();
 }
 
-function cleanParagraphs(rawParagraphs: string[], maxWords: number): string[] {
+function preCleanHtmlForDom(html: string): string {
+  const cleaned = html
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<svg\b[^>]*>[\s\S]*?<\/svg>/gi, ' ')
+    .replace(/<noscript\b[^>]*>[\s\S]*?<\/noscript>/gi, ' ')
+    .replace(/<template\b[^>]*>[\s\S]*?<\/template>/gi, ' ');
+  return cleaned.length > 400_000 ? cleaned.slice(0, 400_000) : cleaned;
+}
+
+function cleanParagraphs(rawParagraphs: string[], maxWords: number, minChars = 40): string[] {
   const kept: string[] = [];
   let totalWords = 0;
 
   for (const raw of rawParagraphs) {
     const clean = raw.replace(/\s+/g, ' ').trim();
-    if (clean.length < 40) continue;
+    if (clean.length < minChars) continue;
     if (BOILERPLATE_PATTERNS.some((re) => re.test(clean))) continue;
 
     const words = clean.split(/\s+/).length;
@@ -50,14 +65,31 @@ function cleanParagraphs(rawParagraphs: string[], maxWords: number): string[] {
   return kept;
 }
 
+export function extractParagraphsFromHtmlFragment(
+  rawHtml: string,
+  maxWords = 420,
+  minChars = 35
+): string[] {
+  if (!rawHtml) return [];
+  const withBreaks = rawHtml
+    .replace(/<\/(?:p|div|li|blockquote|h[1-6]|tr)>/gi, '\n')
+    .replace(/<br\s*\/?>/gi, '\n');
+  const lines = withBreaks
+    .split(/\n+/)
+    .map((line) => stripHtmlTags(line))
+    .filter(Boolean);
+  return cleanParagraphs(lines, maxWords, minChars);
+}
+
 export function extractArticleFromHtml(
   html: string,
   pageUrl: string,
   options: { maxWords?: number; fallbackTitle?: string; fallbackSummary?: string } = {}
 ): ExtractedArticle | null {
   const maxWords = options.maxWords ?? 900;
+  const trimmedHtml = preCleanHtmlForDom(html);
   try {
-    const { document } = parseHTML(html);
+    const { document } = parseHTML(trimmedHtml);
     const reader = new Readability(document as unknown as Document);
     const parsed = reader.parse();
 
@@ -95,7 +127,7 @@ export function extractArticleFromHtml(
       siteName: parsed?.siteName || undefined,
     };
   } catch {
-    const plain = stripHtmlTags(html);
+    const plain = stripHtmlTags(trimmedHtml);
     if (plain.length < 100) return null;
     const trimmed = plain.split(/\s+/).slice(0, maxWords).join(' ');
     return {

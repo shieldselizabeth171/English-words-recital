@@ -1,5 +1,9 @@
 import { XMLParser } from 'fast-xml-parser';
-import { cleanPlainSnippet, extractArticleFromHtml } from './readabilityExtract';
+import {
+  cleanPlainSnippet,
+  extractArticleFromHtml,
+  extractParagraphsFromHtmlFragment,
+} from './readabilityExtract';
 import { getBeijingDateString } from './rateLimit';
 import { assertSafePublicUrl } from './urlSafety';
 
@@ -207,6 +211,58 @@ async function fetchFeedCandidates(spec: FeedSpec): Promise<RawFeedCandidate[]> 
   }
 }
 
+export interface NewsSnapshotOptions {
+  hydrateHtml?: boolean;
+  maxArticles?: number;
+}
+
+function buildLightweightCandidate(cand: RawFeedCandidate): ServerNewsArticle | null {
+  try {
+    assertSafePublicUrl(cand.url);
+  } catch {
+    return null;
+  }
+
+  const fragmentParagraphs = cand.rssBody
+    ? extractParagraphsFromHtmlFragment(cand.rssBody, 420, 35)
+    : [];
+  if (fragmentParagraphs.length > 0) {
+    const content = fragmentParagraphs.join('\n\n');
+    const wordCount = content.split(/\s+/).filter(Boolean).length;
+    if (wordCount >= 25) {
+      return {
+        id: makeShortId(cand.url),
+        title: cand.title,
+        sourceName: cand.sourceName,
+        category: cand.category,
+        url: cand.url,
+        publishedAt: cand.publishedAt,
+        summary: cand.summary || fragmentParagraphs[0].slice(0, 197),
+        content,
+        wordCount,
+        readingMinutes: Math.max(1, Math.round(wordCount / 150)),
+      };
+    }
+  }
+
+  const plainRss = cleanPlainSnippet(cand.rssBody || cand.summary);
+  const words = plainRss.split(/\s+/).filter(Boolean);
+  if (words.length < 20) return null;
+  const content = words.slice(0, 420).join(' ');
+  return {
+    id: makeShortId(cand.url),
+    title: cand.title,
+    sourceName: cand.sourceName,
+    category: cand.category,
+    url: cand.url,
+    publishedAt: cand.publishedAt,
+    summary: cand.summary || content.slice(0, 180) + '…',
+    content,
+    wordCount: words.length,
+    readingMinutes: Math.max(1, Math.round(words.length / 150)),
+  };
+}
+
 async function hydrateCandidate(cand: RawFeedCandidate): Promise<ServerNewsArticle | null> {
   try {
     assertSafePublicUrl(cand.url);
@@ -238,22 +294,7 @@ async function hydrateCandidate(cand: RawFeedCandidate): Promise<ServerNewsArtic
   }
 
   if (!extracted || extracted.wordCount < 65) {
-    const plainRss = cleanPlainSnippet(cand.rssBody || cand.summary);
-    const words = plainRss.split(/\s+/).filter(Boolean);
-    if (words.length < 35) return null;
-    const content = words.slice(0, 420).join(' ');
-    return {
-      id: makeShortId(cand.url),
-      title: cand.title,
-      sourceName: cand.sourceName,
-      category: cand.category,
-      url: cand.url,
-      publishedAt: cand.publishedAt,
-      summary: cand.summary || content.slice(0, 180) + '…',
-      content,
-      wordCount: words.length,
-      readingMinutes: Math.max(1, Math.round(words.length / 150)),
-    };
+    return buildLightweightCandidate(cand);
   }
 
   return {
@@ -270,7 +311,12 @@ async function hydrateCandidate(cand: RawFeedCandidate): Promise<ServerNewsArtic
   };
 }
 
-export async function buildLiveNewsSnapshot(): Promise<ServerNewsSnapshot> {
+export async function buildLiveNewsSnapshot(
+  options: NewsSnapshotOptions = {}
+): Promise<ServerNewsSnapshot> {
+  const hydrateHtml = options.hydrateHtml ?? true;
+  const maxArticles = options.maxArticles ?? (hydrateHtml ? 20 : 16);
+
   const feedBatches = await Promise.all(
     PAYWALL_FREE_ENGLISH_FEEDS.map((spec) => fetchFeedCandidates(spec))
   );
@@ -285,9 +331,10 @@ export async function buildLiveNewsSnapshot(): Promise<ServerNewsSnapshot> {
     }
   }
 
-  const hydrated = await Promise.all(
-    uniqueCandidates.slice(0, 20).map((c) => hydrateCandidate(c))
-  );
+  const sliced = uniqueCandidates.slice(0, maxArticles);
+  const hydrated = hydrateHtml
+    ? await Promise.all(sliced.map((c) => hydrateCandidate(c)))
+    : sliced.map((c) => buildLightweightCandidate(c));
 
   const articles = hydrated
     .filter((a): a is ServerNewsArticle => Boolean(a))

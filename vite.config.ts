@@ -4,9 +4,15 @@ import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig(({ mode }) => {
+  const isRootHostedPlatform = Boolean(
+    process.env.VERCEL ||
+      process.env.WORKERS_CI ||
+      process.env.CF_PAGES ||
+      process.env.CLOUDFLARE_WORKERS
+  );
   const base =
     process.env.VITE_BASE_PATH ||
-    (process.env.VERCEL ? '/' : mode === 'production' ? '/English-words-recital/' : '/');
+    (isRootHostedPlatform ? '/' : mode === 'production' ? '/English-words-recital/' : '/');
   return {
     base,
     plugins: [
@@ -36,6 +42,7 @@ export default defineConfig(({ mode }) => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+          navigateFallbackDenylist: [/^\/api\//],
           runtimeCaching: [
             {
               urlPattern: /\/data\/daily-news\.json$/,

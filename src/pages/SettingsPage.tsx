@@ -639,7 +639,7 @@ export const SettingsPage: React.FC = () => {
                 云端语境服务地址（可选 · Vercel / Cloudflare Workers）
               </div>
               <p className="text-[11px] text-[var(--ink-muted)] leading-relaxed">
-                用于免配个人 Key 的「每日公共 AI 短文（限流）」与「任意英文网页 URL 正文抓取」。若网站部署在 Vercel 可留空自动走同域；若部署在 GitHub Pages，可填入你部署的 Vercel 或 Workers 域名。如上方已填写个人 API Key，将优先直连且不限次数。
+                用于免配个人 Key 的「每日公共 AI 短文（限流）」与「任意英文网页 URL 正文抓取」。若网站部署在 Cloudflare Workers 或 Vercel 可留空自动走同域；若部署在 GitHub Pages，可填入你部署的 Workers 或 Vercel 域名。如上方已填写个人 API Key，将优先直连且不限次数。
               </p>
             </div>
 
@@ -651,7 +651,7 @@ export const SettingsPage: React.FC = () => {
                   setCloudTestResult(null);
                   void updateSettings({ cloudApiBaseUrl: e.target.value });
                 }}
-                placeholder="例如 https://your-lexicontext.vercel.app（同域托管留空即可）"
+                placeholder="例如 https://lexicontext.your-name.workers.dev（同域托管留空即可）"
                 className="flex-1"
               />
               <Button

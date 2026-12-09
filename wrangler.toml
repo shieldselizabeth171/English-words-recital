@@ -1,0 +1,22 @@
+name = "lexicontext"
+main = "worker/src/index.ts"
+compatibility_date = "2026-03-01"
+compatibility_flags = ["nodejs_compat"]
+keep_vars = true
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*"]
+
+[vars]
+LLM_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
+LLM_MODEL = "gemini-3.5-flash-lite"
+PUBLIC_DAILY_LIMIT = "5"
+ALLOWED_ORIGINS = "https://shieldselizabeth171.github.io"
+
+# Sensitive runtime secrets must be set in Cloudflare Dashboard
+# (Worker -> Settings -> Variables and Secrets, Type = Secret) or via CLI:
+#   npx wrangler secret put LLM_API_KEY
+#   npx wrangler secret put QUOTA_SECRET

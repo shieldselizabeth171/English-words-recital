@@ -7,9 +7,18 @@ import type { ServerEnv } from './types';
 function resolveCorsHeaders(req: Request, env: ServerEnv): Record<string, string> {
   const origin = req.headers.get('origin');
   const allowedRaw = (env.ALLOWED_ORIGINS || '').trim();
+  let requestOrigin = '';
+  try {
+    requestOrigin = new URL(req.url).origin;
+  } catch {
+    requestOrigin = '';
+  }
+
   let allowOrigin = '*';
 
-  if (allowedRaw && origin) {
+  if (origin && requestOrigin && origin.replace(/\/+$/, '') === requestOrigin) {
+    allowOrigin = origin;
+  } else if (allowedRaw && origin) {
     const allowList = allowedRaw
       .split(',')
       .map((s) => s.trim().replace(/\/+$/, ''))
@@ -56,11 +65,20 @@ function jsonResponse(
   });
 }
 
+export interface ApiRequestOptions {
+  lightweightNews?: boolean;
+  preloadedNewsSnapshot?: unknown;
+}
+
 /**
  * Platform-agnostic Web Standard API router usable by Vercel Serverless,
  * Cloudflare Workers, and local Node test servers.
  */
-export async function handleApiRequest(req: Request, env: ServerEnv = {}): Promise<Response> {
+export async function handleApiRequest(
+  req: Request,
+  env: ServerEnv = {},
+  options: ApiRequestOptions = {}
+): Promise<Response> {
   const url = new URL(req.url);
   const path = url.pathname.replace(/\/+$/, '');
 
@@ -83,7 +101,10 @@ export async function handleApiRequest(req: Request, env: ServerEnv = {}): Promi
     }
 
     if (req.method === 'GET' && path.endsWith('/api/news-feed')) {
-      const snapshot = await buildLiveNewsSnapshot();
+      const snapshot =
+        options.preloadedNewsSnapshot !== undefined
+          ? options.preloadedNewsSnapshot
+          : await buildLiveNewsSnapshot({ hydrateHtml: !options.lightweightNews });
       return jsonResponse(req, env, 200, snapshot, {
         'Cache-Control': 'public, s-maxage=3600, stale-while-revalidate=7200',
       });
