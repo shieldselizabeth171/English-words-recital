@@ -1,8 +1,10 @@
 # LexiContext 词境 · 语境段落背单词
 
+> **LexiContext** — *Master high-value vocabulary in real context.* An editorial-grade English vocabulary studio combining interactive passage reading, FSRS spaced-repetition flashcards, multi-syllabus intersection ranking, smart basic-word filtering, local dictionary support, and cross-device PWA sync.
+
 面向时间紧凑、备考**香港大学（HKU）全英文面试降分**的高中生打造的「**文本段落语境记忆 + 常规闪卡巩固**」双模式英语词汇 Web 应用（PWA，支持 iPhone / iPad 添加到主屏幕离线使用，并支持通过 GitHub 私有 Gist 跨端同步）。
 
-在线地址（开启 GitHub Pages 后访问）：`https://shieldselizabeth171.github.io/English-words-recital/`
+在线地址：https://shieldselizabeth171.github.io/English-words-recital/
 
 ## 核心特性
 
