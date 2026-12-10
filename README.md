@@ -7,6 +7,25 @@
 在线地址（Cloudflare Workers 全栈版，含免 Key AI 精读与网页抓取）：https://english-words-recital.shiwen-pages.workers.dev/  
 GitHub Pages 静态镜像：https://shieldselizabeth171.github.io/English-words-recital/
 
+## English Overview & Architecture
+
+### Purpose
+**LexiContext** is a Local-First contextual English vocabulary and passage-reading Progressive Web App (**React 19, TypeScript 5.8, Vite 6, Tailwind CSS v4**) built to move vocabulary study beyond isolated flashcards by unifying adaptive reading, cloze practice, and spaced repetition. Developed from everyday study workflows and used by classmates for daily review.
+
+### Core Architecture & Code Map
+- **Unified FSRS Spaced-Repetition Engine** ([`src/core/srsScheduler.ts`](src/core/srsScheduler.ts), [`src/context/VocabContext.tsx`](src/context/VocabContext.tsx)): Built on `ts-fsrs` so contextual passage reading, cloze drills, and flashcards update one shared memory schedule with adjustable daily review caps.
+- **Multi-Syllabus Intersection & ROI Ranker** ([`src/core/wordbookRanker.ts`](src/core/wordbookRanker.ts), [`src/components/VocabFilterWorkbench.tsx`](src/components/VocabFilterWorkbench.tsx)): Ranks vocabulary across **8 exam syllabi** (Gaokao 3500, curated IELTS 3500, full IELTS, TOEFL, CET-4, CET-6, TEM-4, TEM-8) by cross-syllabus intersection and academic utility, combined with three-layer basic-word filtering and rapid screening.
+- **Local-First Dictionary & Zero-Cost Cross-Device Sync** ([`src/core/dictionaryService.ts`](src/core/dictionaryService.ts), [`src/core/mdxImporter.ts`](src/core/mdxImporter.ts), [`src/storage/db.ts`](src/storage/db.ts), [`src/storage/gistSync.ts`](src/storage/gistSync.ts)): Includes a cleaned 19,600+ bilingual ECDICT lexicon, parses local `.mdx`/`.json`/`.tsv` dictionaries directly into browser **IndexedDB** with zero server upload, and synchronizes state across iOS, iPadOS, and desktop via bidirectional **GitHub Private Gist** sync at zero backend cost.
+- **Dual Serverless AI & Reading API** ([`api-core/router.ts`](api-core/router.ts), [`api-core/generatePassage.ts`](api-core/generatePassage.ts), [`api-core/fetchUrl.ts`](api-core/fetchUrl.ts), [`api-core/urlSafety.ts`](api-core/urlSafety.ts), [`worker/src/index.ts`](worker/src/index.ts), [`api/`](api/)): Runtime-agnostic TypeScript API core deployed to both **Cloudflare Workers** and **Vercel**, supporting zero-key Cloudflare Workers AI fallback (`@cf/zai-org/glm-4.7-flash`), native Gemini REST API (`x-goog-api-key`), daily news feeds, and SSRF-safe Mozilla Readability extraction.
+
+### Tech Stack & Verification
+- **Stack:** React 19, TypeScript, Vite, Tailwind CSS v4, `vite-plugin-pwa`, `ts-fsrs`, IndexedDB (`idb`), Cloudflare Workers, Vercel.
+- **Automated Checks:** **25 Vitest tests** across [`src/core/__tests__/`](src/core/__tests__/) and [`api-core/__tests__/`](api-core/__tests__/), paired with manual cross-device QA on iOS/iPadOS and desktop:
+
+```bash
+npm run typecheck && npm run typecheck:server && npm run test && npm run build
+```
+
 ## 核心特性
 
 - **段落语境 + 常规闪卡双模式联动**
