@@ -19,6 +19,7 @@ GitHub Pages 静态镜像：https://shieldselizabeth171.github.io/English-words-
 - **Dual Serverless AI & Reading API** ([`api-core/router.ts`](api-core/router.ts), [`api-core/generatePassage.ts`](api-core/generatePassage.ts), [`api-core/fetchUrl.ts`](api-core/fetchUrl.ts), [`api-core/urlSafety.ts`](api-core/urlSafety.ts), [`worker/src/index.ts`](worker/src/index.ts), [`api/`](api/)): Runtime-agnostic TypeScript API core deployed to both **Cloudflare Workers** and **Vercel**, supporting zero-key Cloudflare Workers AI fallback (`@cf/zai-org/glm-4.7-flash`), native Gemini REST API (`x-goog-api-key`), daily news feeds, and SSRF-safe Mozilla Readability extraction.
 
 ### Tech Stack & Verification
+- **Development Workflow:** Built through a specification-driven AI-agent-assisted workflow (Antigravity), combining upfront schema/edge-case specification with automated Vitest suites and manual cross-device QA on iOS/iPadOS and desktop.
 - **Stack:** React 19, TypeScript, Vite, Tailwind CSS v4, `vite-plugin-pwa`, `ts-fsrs`, IndexedDB (`idb`), Cloudflare Workers, Vercel.
 - **Automated Checks:** **25 Vitest tests** across [`src/core/__tests__/`](src/core/__tests__/) and [`api-core/__tests__/`](api-core/__tests__/), paired with manual cross-device QA on iOS/iPadOS and desktop:
 
